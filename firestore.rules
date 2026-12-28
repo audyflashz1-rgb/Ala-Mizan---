@@ -1,0 +1,209 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Security Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'fullName', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'fullName', 'barNumber', 'barGrade', 'phone', 'officeAddress', 'whatsappSignature', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160
+        && isOptString(data, 'barNumber', 64)
+        && isOptString(data, 'barGrade', 80)
+        && isOptString(data, 'phone', 40)
+        && isOptString(data, 'officeAddress', 300)
+        && isOptString(data, 'whatsappSignature', 200)
+        && data.localUpdatedAt is string && data.localUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCase(data, userId, caseId) {
+      return data.keys().hasAll(['id', 'ownerId', 'caseNumber', 'caseYear', 'caseType', 'courtName', 'status', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'caseNumber', 'caseYear', 'caseType', 'courtName', 'status', 'clientRole', 'subject', 'payload', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.id == caseId
+        && data.ownerId == userId
+        && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 64
+        && data.caseYear is string && data.caseYear.size() >= 4 && data.caseYear.size() <= 8
+        && data.caseType in ['criminal', 'civil', 'family', 'admin', 'economic', 'labor']
+        && data.courtName is string && data.courtName.size() >= 1 && data.courtName.size() <= 200
+        && data.status in ['active', 'pending_ruling', 'appeal', 'archived']
+        && isOptString(data, 'clientRole', 80)
+        && isOptString(data, 'subject', 400)
+        && isOptString(data, 'payload', 180000)
+        && data.localUpdatedAt is string && data.localUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSession(data, userId, sessionId) {
+      return data.keys().hasAll(['id', 'ownerId', 'caseId', 'date', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'caseId', 'date', 'time', 'court', 'hall', 'rollNumber', 'decision', 'nextDate', 'requiredAction', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.id == sessionId
+        && data.ownerId == userId
+        && isValidId(data.caseId)
+        && data.date is string && data.date.size() >= 1 && data.date.size() <= 32
+        && isOptString(data, 'time', 32)
+        && isOptString(data, 'court', 200)
+        && isOptString(data, 'hall', 80)
+        && isOptString(data, 'rollNumber', 40)
+        && isOptString(data, 'decision', 1200)
+        && isOptString(data, 'nextDate', 32)
+        && isOptString(data, 'requiredAction', 1000)
+        && data.localUpdatedAt is string && data.localUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTemplate(data, userId, templateId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'category', 'bodyRedacted', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'category', 'bodyRedacted', 'legalBasis', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.id == templateId
+        && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.bodyRedacted is string && data.bodyRedacted.size() >= 1 && data.bodyRedacted.size() <= 40000
+        && isOptString(data, 'legalBasis', 600)
+        && data.localUpdatedAt is string && data.localUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollaborator(data, userId, collabId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'role', 'status', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'email', 'role', 'status', 'assignedCaseIds', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.id == collabId
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && isOptString(data, 'email', 180)
+        && data.role in ['partner', 'trainee']
+        && data.status in ['active', 'revoked']
+        && isOptString(data, 'assignedCaseIds', 4000)
+        && data.localUpdatedAt is string && data.localUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Strictly Isolated User / Lawyer Vault ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'barNumber', 'barGrade', 'phone', 'officeAddress', 'whatsappSignature', 'localUpdatedAt', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Cases subcollection
+      match /cases/{caseId} {
+        allow get: if isValidId(userId) && isValidId(caseId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(caseId) && isOwner(userId)
+          && isValidCase(incoming(), userId, caseId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(caseId) && isOwner(userId)
+          && isValidCase(incoming(), userId, caseId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['caseNumber', 'caseYear', 'caseType', 'courtName', 'status', 'clientRole', 'subject', 'payload', 'localUpdatedAt', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(caseId) && isOwner(userId);
+      }
+
+      // Sessions subcollection
+      match /sessions/{sessionId} {
+        allow get: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(sessionId) && isOwner(userId)
+          && isValidSession(incoming(), userId, sessionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(sessionId) && isOwner(userId)
+          && isValidSession(incoming(), userId, sessionId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['caseId', 'date', 'time', 'court', 'hall', 'rollNumber', 'decision', 'nextDate', 'requiredAction', 'localUpdatedAt', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+      }
+
+      // Experience Library Templates (Redacted)
+      match /templates/{templateId} {
+        allow get: if isValidId(userId) && isValidId(templateId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(templateId) && isOwner(userId)
+          && isValidTemplate(incoming(), userId, templateId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(templateId) && isOwner(userId)
+          && isValidTemplate(incoming(), userId, templateId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'bodyRedacted', 'legalBasis', 'localUpdatedAt', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(templateId) && isOwner(userId);
+      }
+
+      // Collaborators roster
+      match /collaborators/{collabId} {
+        allow get: if isValidId(userId) && isValidId(collabId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(collabId) && isOwner(userId)
+          && isValidCollaborator(incoming(), userId, collabId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(collabId) && isOwner(userId)
+          && isValidCollaborator(incoming(), userId, collabId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'status', 'assignedCaseIds', 'localUpdatedAt', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(collabId) && isOwner(userId);
+      }
+    }
+  }
+}

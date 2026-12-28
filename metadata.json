@@ -1,0 +1,6 @@
+{
+  "name": "آل ميزان | Ala Mizan",
+  "description": "منظومة عمل قانونية متكاملة للمحامي المصري لإدارة القضايا والنماذج الرسمية A4 وجدول الجلسات والحاسبات الموثقة — تعمل أوفلاين أولاً مع مزامنة سحابية آمنة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

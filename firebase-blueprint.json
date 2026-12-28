@@ -1,0 +1,122 @@
+{
+  "entities": {
+    "LawyerProfile": {
+      "title": "LawyerProfile",
+      "description": "بيانات المحامي الأساسية وإعدادات المكتب المحفوظة بصورة معزولة لكل مستخدم",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "barNumber": { "type": "string", "maxLength": 64 },
+        "barGrade": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "officeAddress": { "type": "string", "maxLength": 300 },
+        "whatsappSignature": { "type": "string", "maxLength": 200 },
+        "localUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fullName", "localUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "SyncedCaseRecord": {
+      "title": "SyncedCaseRecord",
+      "description": "ملف قضية متكامل مع بياناته الأساسية والأطراف والزوايا الثلاث والخريطة (بحجم محدد وآمن)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "caseYear": { "type": "string", "minLength": 4, "maxLength": 8 },
+        "caseType": { "type": "string", "enum": ["criminal", "civil", "family", "admin", "economic", "labor"] },
+        "courtName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "pending_ruling", "appeal", "archived"] },
+        "clientRole": { "type": "string", "maxLength": 80 },
+        "subject": { "type": "string", "maxLength": 400 },
+        "payload": { "type": "string", "maxLength": 180000 },
+        "localUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "caseNumber", "caseYear", "caseType", "courtName", "status", "localUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "SyncedSession": {
+      "title": "SyncedSession",
+      "description": "سجل جلسة قضائية أو قرار أو مهلة مرتبط بقضية",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "time": { "type": "string", "maxLength": 32 },
+        "court": { "type": "string", "maxLength": 200 },
+        "hall": { "type": "string", "maxLength": 80 },
+        "rollNumber": { "type": "string", "maxLength": 40 },
+        "decision": { "type": "string", "maxLength": 1200 },
+        "nextDate": { "type": "string", "maxLength": 32 },
+        "requiredAction": { "type": "string", "maxLength": 1000 },
+        "localUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "caseId", "date", "localUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "SyncedTemplate": {
+      "title": "SyncedTemplate",
+      "description": "صيغة قانونية منزوعة البيانات الحساسة في مكتبة الخبرة",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
+        "bodyRedacted": { "type": "string", "minLength": 1, "maxLength": 40000 },
+        "legalBasis": { "type": "string", "maxLength": 600 },
+        "localUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "category", "bodyRedacted", "localUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "CollaboratorInvite": {
+      "title": "CollaboratorInvite",
+      "description": "عضو شريك أو متدرب بصلاحيات محددة داخل المكتب",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 180 },
+        "role": { "type": "string", "enum": ["partner", "trainee"] },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "assignedCaseIds": { "type": "string", "maxLength": 4000 },
+        "localUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "role", "status", "localUpdatedAt", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/LawyerProfile" },
+      "description": "ملف المحامي الخاص (بيانات حساسة معزولة لكل مالك)"
+    },
+    "/users/{userId}/cases/{caseId}": {
+      "schema": { "$ref": "#/entities/SyncedCaseRecord" },
+      "description": "قضايا المحامي ومرفقاتها المهيكلة"
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/SyncedSession" },
+      "description": "دفتر الرول والجلسات الخاص بالمحامي"
+    },
+    "/users/{userId}/templates/{templateId}": {
+      "schema": { "$ref": "#/entities/SyncedTemplate" },
+      "description": "مكتبة الخبرة والصيغ منزوعة البيانات الحساسة"
+    },
+    "/users/{userId}/collaborators/{collabId}": {
+      "schema": { "$ref": "#/entities/CollaboratorInvite" },
+      "description": "فريق العمل من شركاء ومتدربين مع صلاحيات محدودة"
+    }
+  }
+}

@@ -1,0 +1,188 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-obsidian: #0B0B0D;
+  --color-marble: #121216;
+  --color-surface: #16161C;
+  --color-surface-elevated: #1E1E26;
+  --color-gold-bright: #F8E39A;
+  --color-gold-light: #F0CB68;
+  --color-gold: #D4AF37;
+  --color-gold-rich: #B88B1E;
+  --color-gold-deep: #8A6412;
+  --color-ivory: #F7F3E8;
+  --color-ivory-muted: #B8B1A1;
+  --font-display: "Amiri", Georgia, serif;
+  --font-sans: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #0B0B0D;
+    color: #F7F3E8;
+    direction: rtl;
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: #0B0B0D;
+    color: #F7F3E8;
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    &:focus-visible {
+      outline: 2px solid #F0CB68;
+      outline-offset: 2px;
+    }
+  }
+}
+
+/* Luxury Gleaming Metallic Gold Typography & Accents */
+.gold-text-foil {
+  background: linear-gradient(
+    180deg,
+    #FFF2BD 0%,
+    #F0CB68 28%,
+    #D4AF37 56%,
+    #A67916 84%,
+    #F0CB68 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(212, 175, 55, 0.25));
+}
+
+.gold-btn-metallic {
+  background: linear-gradient(135deg, #F5DA84 0%, #D4AF37 48%, #B08218 100%);
+  color: #0B0B0D;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 214, 0.7),
+    0 6px 20px -6px rgba(212, 175, 55, 0.45);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease, box-shadow 160ms ease;
+}
+
+.gold-btn-metallic:hover {
+  filter: brightness(1.07);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 232, 0.85),
+    0 8px 24px -4px rgba(212, 175, 55, 0.55);
+}
+
+.gold-btn-metallic:active {
+  transform: scale(0.985);
+}
+
+.gold-hairline {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(212, 175, 55, 0.18) 18%,
+    rgba(245, 218, 132, 0.58) 50%,
+    rgba(212, 175, 55, 0.18) 82%,
+    transparent 100%
+  );
+  height: 1px;
+}
+
+.gold-surface-card {
+  background: linear-gradient(180deg, rgba(25, 25, 32, 0.94) 0%, rgba(16, 16, 21, 0.96) 100%);
+  border: 1px solid rgba(212, 175, 55, 0.22);
+}
+
+.gold-surface-subtle {
+  background: rgba(20, 20, 26, 0.72);
+  border: 1px solid rgba(212, 175, 55, 0.14);
+}
+
+.arabic-watermark {
+  background-image: radial-gradient(rgba(212, 175, 55, 0.045) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.tabular-nums-ar {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* Official Arabic calligraphy spacing for "آل ميزان" */
+.brand-ala-mizan {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0;
+  word-spacing: 0.22em;
+}
+
+/* Scrollbar Refinement */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #0B0B0D;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(212, 175, 55, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 175, 55, 0.48);
+}
+
+/* Safe area bottom padding for Android PWA */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Official A4 Print Stylesheet — Crisp white judicial paper */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 16mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    direction: rtl !important;
+    color-scheme: light !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-sheet {
+    display: block !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
