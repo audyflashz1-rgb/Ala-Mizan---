@@ -25,6 +25,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
+import { isNativeApp, sharePlainText } from '../lib/platformBridge';
 import {
   ARTICLE_STATUS_LABELS,
   CONTENT_STATUS_LABELS,
@@ -401,19 +402,41 @@ export function LegislationLibraryView({
   const handleShareArticle = async (law: LegislationRecord, art: LegislationArticle, body: string) => {
     const citation = formatArticleCitation(law, art.number);
     const full = `${citation}\n${body}`;
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title: citation, text: full });
-        return;
-      } catch {
-        // user cancelled or unavailable -> fallback copy
+    try {
+      const outcome = await sharePlainText({ title: citation, text: full });
+      if (outcome === 'copied') {
+        onNotify('تم نسخ نص المادة مع عزوها القانوني الكامل.');
       }
+    } catch {
+      onNotify('تعذّر مشاركة أو نسخ نص المادة.', 'error');
     }
-    await handleCopyArticle(law, art, body);
   };
 
-  const handlePrint = (singleArticle?: LegislationArticle | null) => {
+  const handlePrint = async (singleArticle?: LegislationArticle | null) => {
     setPrintTargetArticle(singleArticle || null);
+    if (isNativeApp() && activeLaw) {
+      const arts = singleArticle ? [singleArticle] : activeLaw.articles;
+      const lines = [
+        activeLaw.title,
+        activeLaw.gazetteRef ? `المرجع: ${activeLaw.gazetteRef}` : '',
+        '',
+        ...arts.map((a) => `مادة ${a.number}${a.title ? ` (${a.title})` : ''}:\n${a.originalText}\n`),
+      ].filter(Boolean);
+      try {
+        const outcome = await sharePlainText({
+          title: activeLaw.shortTitle || activeLaw.title,
+          text: lines.join('\n'),
+        });
+        onNotify(
+          outcome === 'shared'
+            ? 'تم فتح قائمة المشاركة لنص التشريع.'
+            : 'تم نسخ نص التشريع جاهزاً للطباعة أو الإرسال.',
+        );
+      } catch {
+        onNotify('تعذّر مشاركة النص على هذا الجهاز.', 'error');
+      }
+      return;
+    }
     setTimeout(() => window.print(), 120);
   };
 

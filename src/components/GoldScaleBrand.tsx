@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Scale } from 'lucide-react';
 import obsidianGoldBg from '../assets/images/obsidian_gold_background_1798566927622.jpg';
 
-export const EMBLEM_SRC = '/assets/ala_mizan_logo.png?v=4';
+export const EMBLEM_SRC = '/assets/ala_mizan_logo.png?v=5';
 export const APP_BACKGROUND_SRC = obsidianGoldBg;
 export const HERO_MARBLE_SRC = APP_BACKGROUND_SRC;
 

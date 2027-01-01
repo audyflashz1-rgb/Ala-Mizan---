@@ -26,6 +26,7 @@ import {
   normalizeLoadedProsecutionForm,
   serializeProsecutionSummary,
 } from '../lib/prosecutionFormLogic';
+import { isNativeApp, printOrShareElement } from '../lib/platformBridge';
 
 interface FormsViewProps {
   profile: LawyerProfile;
@@ -35,7 +36,7 @@ interface FormsViewProps {
   onSaveForm: (form: LegalFormDraft) => void;
   onSaveTemplate: (tpl: ExperienceTemplate) => void;
   onOpenPortfolio: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, tone?: 'normal' | 'error') => void;
 }
 
 export function FormsView({
@@ -141,10 +142,23 @@ export function FormsView({
     onNotify('تم حفظ نسخة الطلب الرسمية في السجل محلياً.');
   };
 
-  const handlePrint = () => {
+  const printableRef = useRef<HTMLDivElement>(null);
+
+  const handlePrint = async () => {
     persistDraft();
-    setTimeout(() => {
-      window.print();
+    setTimeout(async () => {
+      try {
+        const res = await printOrShareElement({
+          node: printableRef.current,
+          filename: 'ala-mizan-prosecution-request.png',
+          title: 'الطلب الموحّد للنيابة العامة A4',
+        });
+        if (res === 'shared') {
+          onNotify('تم تجهيز الورقة A4 — اختر الطباعة أو الحفظ أو المشاركة من قائمة الهاتف.');
+        }
+      } catch {
+        onNotify('تعذّر تجهيز الورقة — يمكنك نسخ الملخص أو المحاولة مجدداً.', 'error');
+      }
     }, 100);
   };
 
@@ -239,7 +253,7 @@ export function FormsView({
           className="gold-btn-metallic inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold min-h-[44px]"
         >
           <Printer className="w-4 h-4" />
-          <span>طباعة / حفظ PDF مقاس A4</span>
+          <span>{isNativeApp() ? 'تصدير / طباعة / مشاركة A4' : 'طباعة / حفظ PDF مقاس A4'}</span>
         </button>
         <button
           type="button"
@@ -260,15 +274,17 @@ export function FormsView({
       </div>
 
       {/* Live Unified Official Form & A4 White Paper Preview */}
-      <OfficialProsecutionForm
-        data={prosecutionData}
-        onChange={setProsecutionData}
-        onResetFromCase={() => {
-          setProsecutionData(buildProsecutionFormFromSources(activeCase, profile));
-          onNotify('تمت إعادة تعبئة الحقول المتوفرة فقط من ملف القضية وبيانات المحامي.');
-        }}
-        caseLabel={selectedCaseLabel}
-      />
+      <div ref={printableRef}>
+        <OfficialProsecutionForm
+          data={prosecutionData}
+          onChange={setProsecutionData}
+          onResetFromCase={() => {
+            setProsecutionData(buildProsecutionFormFromSources(activeCase, profile));
+            onNotify('تمت إعادة تعبئة الحقول المتوفرة فقط من ملف القضية وبيانات المحامي.');
+          }}
+          caseLabel={selectedCaseLabel}
+        />
+      </div>
 
       {/* Saved Drafts History */}
       {prosecutionForms.length > 0 && (

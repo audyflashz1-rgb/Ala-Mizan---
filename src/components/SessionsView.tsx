@@ -266,12 +266,13 @@ export function SessionsView({
         </div>
       )}
 
-      {/* Add Session Modal */}
+      {/* Add Session Modal — 3-zone bottom sheet with pinned Save footer */}
       {showAdd && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
-          <div className="gold-surface-card w-full sm:max-w-xl rounded-t-3xl sm:rounded-2xl max-h-[90dvh] overflow-y-auto p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-2xl gold-text-foil">تسجيل جلسة جديدة</h2>
+        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
+          <div className="gold-surface-card w-full sm:max-w-xl rounded-t-3xl sm:rounded-2xl max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="sm:hidden w-10 h-1.5 rounded-full bg-[#D4AF37]/35 mx-auto mt-2.5 shrink-0" />
+            <div className="px-5 sm:px-6 pt-4 pb-3 flex items-center justify-between border-b border-[#D4AF37]/20 shrink-0">
+              <h2 className="font-display text-xl sm:text-2xl gold-text-foil">تسجيل جلسة جديدة</h2>
               <button
                 type="button"
                 onClick={() => setShowAdd(false)}
@@ -281,7 +282,7 @@ export function SessionsView({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSubmit} className="space-y-3">
+            <form id="almizan-add-session-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-3.5">
               <label className="block space-y-1 text-xs">
                 <span className="text-[#C8BFA8]">القضية المرتبطة</span>
                 <select
@@ -375,30 +376,33 @@ export function SessionsView({
                 className="w-full bg-[#0B0B0D] border border-[#D4AF37]/25 rounded-xl px-3 py-2.5 text-sm text-[#F7F3E8]"
               />
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAdd(false)}
-                  className="px-4 py-2.5 text-sm text-[#C8BFA8] min-h-[44px]"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="gold-btn-metallic px-6 py-2.5 rounded-xl text-sm font-bold min-h-[44px]"
-                >
-                  حفظ الجلسة
-                </button>
-              </div>
             </form>
+
+            <div className="shrink-0 px-5 sm:px-6 pt-3 pb-sheet-safe bg-[#0E0E12]/95 border-t border-[#D4AF37]/25 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowAdd(false)}
+                className="px-4 py-2.5 text-sm text-[#C8BFA8] min-h-[44px]"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                form="almizan-add-session-form"
+                className="gold-btn-metallic flex-1 sm:flex-none px-6 py-2.5 rounded-xl text-sm font-bold min-h-[46px]"
+              >
+                حفظ الجلسة
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* Official WhatsApp Message Modal */}
       {waSession && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
-          <div className="gold-surface-card w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl max-h-[90dvh] overflow-y-auto p-6 space-y-4">
+        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
+          <div className="gold-surface-card w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl max-h-[90dvh] overflow-y-auto p-5 sm:p-6 pb-sheet-safe space-y-4">
+            <div className="sm:hidden w-10 h-1.5 rounded-full bg-[#D4AF37]/35 mx-auto -mt-2 mb-1" />
             <div className="flex items-center justify-between">
               <h2 className="font-display text-2xl gold-text-foil">إشعار رسمي للموكل (واتساب)</h2>
               <button

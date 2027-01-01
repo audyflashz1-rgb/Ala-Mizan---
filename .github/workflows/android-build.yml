@@ -38,15 +38,94 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Apply Ala Mizan icon, splash, and Arabic name
+        run: |
+          set -euo pipefail
+          command -v convert >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y imagemagick)
+
+          ICON_SRC="public/assets/ala_mizan_logo.png"
+          RES_DIR="android/app/src/main/res"
+          BG_COLOR="#010D1D"
+          SPLASH_BG="#010D1D"
+
+          # Launcher icons (legacy + round + adaptive foreground)
+          declare -A ICON_SIZES=( [mdpi]=48 [hdpi]=72 [xhdpi]=96 [xxhdpi]=144 [xxxhdpi]=192 )
+          declare -A FG_SIZES=( [mdpi]=108 [hdpi]=162 [xhdpi]=216 [xxhdpi]=324 [xxxhdpi]=432 )
+
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            s=${ICON_SIZES[$d]}
+            fg=${FG_SIZES[$d]}
+            inner=$(( fg * 68 / 100 ))
+            round_inner=$(( s * 74 / 100 ))
+            r=$(( s / 2 ))
+            mkdir -p "$RES_DIR/mipmap-$d"
+
+            convert "$ICON_SRC" -resize "${s}x${s}" "$RES_DIR/mipmap-$d/ic_launcher.png"
+            convert "$ICON_SRC" -resize "${inner}x${inner}" -background "$BG_COLOR" -gravity center -extent "${fg}x${fg}" "$RES_DIR/mipmap-$d/ic_launcher_foreground.png"
+            convert "$ICON_SRC" -resize "${round_inner}x${round_inner}" -background "$BG_COLOR" -gravity center -extent "${s}x${s}" \
+              \( +clone -alpha extract -fill black -draw "color 0,0 reset" -fill white -draw "circle ${r},${r} ${r},1" \) \
+              -alpha off -compose CopyOpacity -composite "$RES_DIR/mipmap-$d/ic_launcher_round.png"
+          done
+
+          cat > "$RES_DIR/values/ic_launcher_background.xml" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">$BG_COLOR</color>
+          </resources>
+          EOF
+
+          # Remove unused vector default foreground if present
+          rm -f "$RES_DIR/drawable-v24/ic_launcher_foreground.xml"
+
+          # Branded dark splash screens
+          make_splash() {
+            local out="$1"
+            local w="$2"
+            local h="$3"
+            local min_dim=$(( w < h ? w : h ))
+            local logo_sz=$(( min_dim * 38 / 100 ))
+            mkdir -p "$(dirname "$out")"
+            convert -size "${w}x${h}" "xc:${SPLASH_BG}" \
+              \( "$ICON_SRC" -resize "${logo_sz}x${logo_sz}" \) \
+              -gravity center -composite "$out"
+          }
+
+          make_splash "$RES_DIR/drawable/splash.png" 1080 1920
+          make_splash "$RES_DIR/drawable-port-mdpi/splash.png" 320 480
+          make_splash "$RES_DIR/drawable-port-hdpi/splash.png" 480 800
+          make_splash "$RES_DIR/drawable-port-xhdpi/splash.png" 720 1280
+          make_splash "$RES_DIR/drawable-port-xxhdpi/splash.png" 960 1600
+          make_splash "$RES_DIR/drawable-port-xxxhdpi/splash.png" 1280 1920
+          make_splash "$RES_DIR/drawable-land-mdpi/splash.png" 480 320
+          make_splash "$RES_DIR/drawable-land-hdpi/splash.png" 800 480
+          make_splash "$RES_DIR/drawable-land-xhdpi/splash.png" 1280 720
+          make_splash "$RES_DIR/drawable-land-xxhdpi/splash.png" 1600 960
+          make_splash "$RES_DIR/drawable-land-xxxhdpi/splash.png" 1920 1280
+
+          # Ensure Arabic app name in Android strings.xml
+          cat > "$RES_DIR/values/strings.xml" <<EOF
+          <?xml version='1.0' encoding='utf-8'?>
+          <resources>
+              <string name="app_name">آل ميزان</string>
+              <string name="title_activity_main">آل ميزان</string>
+              <string name="package_name">com.alamizan.app</string>
+              <string name="custom_url_scheme">com.alamizan.app</string>
+          </resources>
+          EOF
+
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Prepare APK filename
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Ala-Mizan.apk
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Ala-Mizan-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: Ala-Mizan.apk
           if-no-files-found: error

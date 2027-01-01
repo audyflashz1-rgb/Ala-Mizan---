@@ -407,30 +407,29 @@ export function CasesView({
         </div>
       )}
 
-      {/* Create Case Modal */}
+      {/* Create Case Modal — 3-zone bottom sheet with pinned Save footer */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
-          <div className="gold-surface-card w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl max-h-[92dvh] overflow-y-auto p-6 space-y-5">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <h2 className="font-display text-2xl gold-text-foil">تسجيل ملف قضية جديد</h2>
-                <p className="text-xs text-[#B8B1A1]">
-                  تتغيّر الحقول ومسار الحكم والطعن تلقائياً حسب نوع القضية. لا تُطلب مواد الاتهام
-                  أو رقم الحصر أو الوصف القانوني لإنشاء الملف.
+        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
+          <div className="gold-surface-card w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="sm:hidden w-10 h-1.5 rounded-full bg-[#D4AF37]/35 mx-auto mt-2.5 shrink-0" />
+            <div className="px-5 sm:px-6 pt-4 pb-3.5 flex items-center justify-between gap-4 border-b border-[#D4AF37]/20 shrink-0">
+              <div className="min-w-0">
+                <h2 className="font-display text-xl sm:text-2xl gold-text-foil">تسجيل ملف قضية جديد</h2>
+                <p className="text-xs text-[#B8B1A1] line-clamp-2">
+                  تتغيّر الحقول ومسار الحكم والطعن تلقائياً حسب نوع القضية.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onCloseCreateModal}
                 aria-label="إغلاق"
-                className="p-2 rounded-xl text-[#B8B1A1] hover:text-white hover:bg-white/10 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                className="p-2 rounded-xl text-[#B8B1A1] hover:text-white hover:bg-white/10 min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="gold-hairline" />
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form id="almizan-create-case-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-4">
               <div className="grid sm:grid-cols-3 gap-3">
                 <label className="space-y-1.5 text-xs">
                   <span className="text-[#C8BFA8]">رقم القضية *</span>
@@ -641,22 +640,24 @@ export function CasesView({
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={onCloseCreateModal}
-                  className="px-5 py-2.5 rounded-xl text-sm text-[#C8BFA8] hover:text-white min-h-[44px]"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="gold-btn-metallic px-6 py-2.5 rounded-xl text-sm font-bold min-h-[44px]"
-                >
-                  حفظ ملف القضية
-                </button>
-              </div>
             </form>
+
+            <div className="shrink-0 px-5 sm:px-6 pt-3 pb-sheet-safe bg-[#0E0E12]/95 border-t border-[#D4AF37]/25 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={onCloseCreateModal}
+                className="px-5 py-2.5 rounded-xl text-sm text-[#C8BFA8] hover:text-white min-h-[44px]"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                form="almizan-create-case-form"
+                className="gold-btn-metallic flex-1 sm:flex-none px-6 py-2.5 rounded-xl text-sm font-bold min-h-[46px]"
+              >
+                حفظ ملف القضية
+              </button>
+            </div>
           </div>
         </div>
       )}

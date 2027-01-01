@@ -33,6 +33,7 @@ import {
   uid,
 } from '../lib/storage';
 import { sha256Hex } from '../lib/crypto';
+import { exportBlobFile } from '../lib/platformBridge';
 import type { PortfolioDocRow } from './DocumentPortfolioView';
 import { ConfirmDeleteDialog } from './SafetyDialogs';
 
@@ -368,14 +369,20 @@ export function DocumentVaultView({
       onNotify('الملف غير موجود محلياً على هذا الجهاز.', 'error');
       return;
     }
-    const url = URL.createObjectURL(stored.blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = ver.fileName || `document-v${ver.versionNumber}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    try {
+      const outcome = await exportBlobFile({
+        filename: ver.fileName || `document-v${ver.versionNumber}`,
+        blob: stored.blob,
+        title: ver.fileName || `مستند - إصدار ${ver.versionNumber}`,
+      });
+      onNotify(
+        outcome === 'shared'
+          ? 'تم تجهيز المستند — اختر الحفظ أو المشاركة من قائمة الهاتف.'
+          : 'تم بدء تنزيل المستند.',
+      );
+    } catch {
+      onNotify('تعذّر تصدير المستند على هذا الجهاز.', 'error');
+    }
   };
 
   const handleAssemblePortfolio = () => {

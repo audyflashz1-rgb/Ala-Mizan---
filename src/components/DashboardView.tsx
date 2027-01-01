@@ -6,9 +6,7 @@ import {
   FileArchive,
   FileText,
   FolderOpen,
-  FolderPlus,
   Scale,
-  Search,
 } from 'lucide-react';
 import type {
   CaseFile,
@@ -79,29 +77,26 @@ export function DashboardView({
 
   const lawyerName = stripLawyerHonorific(profile.fullName);
 
+  // Deterministic next hearing countdown (zero AI guesswork)
+  const nextHearingLabel = (() => {
+    if (upcomingSessions.length === 0) return 'لا توجد جلسات قادمة';
+    const nextDate = upcomingSessions[0].date;
+    const t0 = new Date(`${todayIso}T00:00:00`).getTime();
+    const t1 = new Date(`${nextDate}T00:00:00`).getTime();
+    const diffDays = Math.round((t1 - t0) / (1000 * 60 * 60 * 24));
+    if (diffDays <= 0) return 'أقرب جلسة: اليوم';
+    if (diffDays === 1) return 'أقرب جلسة: غداً';
+    if (diffDays === 2) return 'أقرب جلسة: خلال يومين';
+    return `أقرب جلسة: خلال ${diffDays} أيام`;
+  })();
+
   const quickActions = [
-    {
-      id: 'new-case',
-      title: 'قضية جديدة',
-      subtitle: 'تسجيل سريع لملف',
-      icon: <FolderPlus className="w-5 h-5" />,
-      primary: true,
-      onClick: onOpenNewCase,
-    },
-    {
-      id: 'vault',
-      title: 'خزينة المستندات',
-      subtitle: `${documentsCount} مستند بإصداراته`,
-      icon: <FileArchive className="w-5 h-5" />,
-      primary: false,
-      onClick: () => onNavigate('vault'),
-    },
     {
       id: 'library',
       title: 'نماذج الدعاوى',
       subtitle: `8 أقسام · ${ALL_CATALOG_ITEMS.length} صيغة مفهرسة`,
       icon: <BookOpen className="w-5 h-5" />,
-      primary: false,
+      primary: true,
       onClick: () => onNavigate('library'),
     },
     {
@@ -111,6 +106,22 @@ export function DashboardView({
       icon: <Scale className="w-4 h-4" />,
       primary: false,
       onClick: () => onNavigate('legislation'),
+    },
+    {
+      id: 'sessions',
+      title: 'دفتر الرول',
+      subtitle: 'الجلسات وإشعارات واتساب',
+      icon: <CalendarClock className="w-5 h-5" />,
+      primary: false,
+      onClick: () => onNavigate('sessions'),
+    },
+    {
+      id: 'vault',
+      title: 'خزينة المستندات',
+      subtitle: `${documentsCount} مستند بإصداراته`,
+      icon: <FileArchive className="w-5 h-5" />,
+      primary: false,
+      onClick: () => onNavigate('vault'),
     },
     {
       id: 'unified-form',
@@ -129,28 +140,12 @@ export function DashboardView({
       onClick: () => onNavigate('portfolio'),
     },
     {
-      id: 'sessions',
-      title: 'دفتر الرول',
-      subtitle: 'الجلسات وإشعارات واتساب',
-      icon: <CalendarClock className="w-5 h-5" />,
-      primary: false,
-      onClick: () => onNavigate('sessions'),
-    },
-    {
       id: 'calculators',
       title: 'الحاسبات والفاحص',
       subtitle: '9 محاور · مواعيد · اختصاص',
       icon: <Calculator className="w-5 h-5" />,
       primary: false,
       onClick: () => onNavigate('calculators'),
-    },
-    {
-      id: 'search',
-      title: 'البحث الشامل',
-      subtitle: 'قضايا · موكلون · نماذج',
-      icon: <Search className="w-5 h-5" />,
-      primary: false,
-      onClick: onOpenSearch,
     },
   ];
 
@@ -229,7 +224,9 @@ export function DashboardView({
             <p className="text-2xl font-bold text-[#F7F3E8] tabular-nums-ar">
               {upcomingSessions.length}
             </p>
-            <p className="text-[11px] text-[#C8BFA8]">جلسات قادمة</p>
+            <p className="text-[11px] text-[#C8BFA8]">
+              جلسات قادمة · {nextHearingLabel.replace('أقرب جلسة: ', '')}
+            </p>
           </div>
         </button>
 

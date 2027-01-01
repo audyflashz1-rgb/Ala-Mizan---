@@ -7,6 +7,7 @@ import {
   Cloud,
   CloudOff,
   Download,
+  ExternalLink,
   HardDrive,
   History,
   Lock,
@@ -49,8 +50,8 @@ import {
   encryptVaultBackup,
   getBackupReminderStatus,
   hasAnyLocalData,
-  triggerFileDownload,
 } from '../lib/crypto';
+import { exportTextFile, isNativeApp } from '../lib/platformBridge';
 import { redactSensitiveData } from '../lib/redaction';
 import { formatBytes, uid } from '../lib/storage';
 import { ConfirmDeleteDialog, RestoreModeModal } from './SafetyDialogs';
@@ -201,7 +202,12 @@ export function ToolsView({
       const dateStamp = exportedAt.slice(0, 16).replace(/[:T]/g, '-');
       const fname = `ala-mizan-backup-${dateStamp}${safeTag ? `-${safeTag}` : ''}.almizan.enc`;
       const serialized = JSON.stringify(envelope, null, 2);
-      triggerFileDownload(fname, serialized);
+      const outcome = await exportTextFile({
+        filename: fname,
+        content: serialized,
+        mime: 'application/json',
+        title: 'نسخة آل ميزان الاحتياطية المشفّرة',
+      });
       onRecordBackupCreated({
         id: uid('bkp'),
         createdAt: exportedAt,
@@ -214,7 +220,11 @@ export function ToolsView({
       });
       setExportPassword('');
       setExportLabel('');
-      onNotify('تم إنشاء وتنزيل النسخة المشفرة (AES-GCM-256 + SHA-256) وتحديث عداد النسخ الاحتياطي.');
+      onNotify(
+        outcome === 'shared'
+          ? 'تم إنشاء النسخة المشفّرة — اختر حفظها أو مشاركتها (Drive / Files / WhatsApp).'
+          : 'تم إنشاء وتنزيل النسخة المشفرة (AES-GCM-256 + SHA-256) وتحديث عداد النسخ الاحتياطي.',
+      );
     } catch (err) {
       setBackupError(err instanceof Error ? err.message : 'تعذّر تشفير النسخة الاحتياطية.');
     } finally {
@@ -316,7 +326,7 @@ export function ToolsView({
       icon: <Cloud className="w-4 h-4" />,
       badge: conflicts.length + failedCount,
     },
-    { id: 'library', label: 'مكتبة الخبرة', icon: <BookMarked className="w-4 h-4" /> },
+    { id: 'library', label: 'صيغ مكتبي المحفوظة', icon: <BookMarked className="w-4 h-4" /> },
     {
       id: 'backup',
       label: 'النسخ الاحتياطي المشفّر',
@@ -460,6 +470,32 @@ export function ToolsView({
                         <span>تسجيل الخروج</span>
                       </button>
                     </>
+                  ) : isNativeApp() ? (
+                    <div className="w-full rounded-xl border border-[#D4AF37]/30 bg-[#0B0B0D]/80 p-4 space-y-3 text-xs">
+                      <p className="text-[#F7F3E8] leading-relaxed">
+                        تمنع سياسة Google نافذة تسجيل الدخول المنبثقة داخل تطبيق الأندرويد المدمج (WebView).
+                        بياناتك محفوظة بأمان كامل على هاتفك بدون إنترنت؛ لنقلها أو نسخها سحابياً الآن:
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setTab('backup')}
+                          className="gold-btn-metallic inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold min-h-[44px]"
+                        >
+                          <Lock className="w-4 h-4" />
+                          <span>نسخ احتياطي مشفّر ومشاركة فورية</span>
+                        </button>
+                        <a
+                          href="https://ais-pre-ouzz2wxum6tdjerrmfxjsj-340418496835.europe-west2.run.app"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-[#F0CB68] border border-[#D4AF37]/35 hover:bg-[#D4AF37]/10 min-h-[44px]"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>فتح نسخة المتصفح للمزامنة السحابية</span>
+                        </a>
+                      </div>
+                    </div>
                   ) : (
                     <button
                       type="button"

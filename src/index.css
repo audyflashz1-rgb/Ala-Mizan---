@@ -202,9 +202,29 @@
   background: rgba(212, 175, 55, 0.48);
 }
 
-/* Safe area bottom padding for Android PWA */
+/* Safe area bottom padding for Android PWA / APK */
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pb-sheet-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Fix inline <label><span>...</span><input/></label> overlap with focus outlines across all forms */
+label:has(> span + input),
+label:has(> span + select),
+label:has(> span + textarea) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+label:has(> span + input) > *,
+label:has(> span + select) > *,
+label:has(> span + textarea) > * {
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 /* زيادة وزن ووضوح الخط وتباين النصوص الخافتة على شاشات الهاتف دون التأثير على الطباعة أو حجم المربعات */

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
+import { exportDataUrlFile, isNativeApp, printOrShareElement } from '../lib/platformBridge';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -407,6 +408,7 @@ interface LegalLibraryViewProps {
   preselectedTemplateId?: string | null;
   onClearPreselect?: () => void;
   onSaveForm: (form: LegalFormDraft) => void;
+  onOpenSavedTemplates?: () => void;
   onBack?: () => void;
   onNotify: (msg: string, tone?: 'normal' | 'error') => void;
 }
@@ -420,6 +422,7 @@ export function LegalLibraryView({
   preselectedTemplateId,
   onClearPreselect,
   onSaveForm,
+  onOpenSavedTemplates,
   onBack,
   onNotify,
 }: LegalLibraryViewProps) {
@@ -1017,11 +1020,24 @@ export function LegalLibraryView({
     onNotify('تمت إعادة فقرات النموذج الأصلية.');
   };
 
-  const handlePrint = () => {
-    setMode('preview');
-    setTimeout(() => {
-      window.print();
-    }, 150);
+  const handlePrint = async () => {
+    const prevMode = mode;
+    if (prevMode !== 'preview') {
+      setMode('preview');
+      await new Promise((r) => setTimeout(r, 180));
+    }
+    try {
+      const outcome = await printOrShareElement({
+        node: printSheetRef.current,
+        filename: `${sanitizeFileName(docTitle || activeTemplate?.title || 'ala-mizan-claim')}.png`,
+        title: docTitle || activeTemplate?.title || 'نموذج دعوى A4',
+      });
+      if (outcome === 'shared') {
+        onNotify('تم تجهيز الورقة A4 — اختر الطباعة أو الحفظ أو المشاركة من قائمة الهاتف.');
+      }
+    } catch {
+      onNotify('تعذّر تجهيز الورقة — يمكنك المحاولة مجدداً من وضع معاينة A4.', 'error');
+    }
   };
 
   const handleExportWhitePng = async () => {
@@ -1047,11 +1063,16 @@ export function LegalLibraryView({
         skipAutoScale: true,
         filter: (el) => !(el instanceof HTMLElement && el.dataset.exportHidden === 'true'),
       });
-      const link = document.createElement('a');
-      link.download = `${sanitizeFileName(docTitle || activeTemplate.title)}.png`;
-      link.href = dataUrl;
-      link.click();
-      onNotify('تم تصدير صورة PNG بيضاء نظيفة بنجاح.');
+      const outcome = await exportDataUrlFile({
+        filename: `${sanitizeFileName(docTitle || activeTemplate.title)}.png`,
+        dataUrl,
+        title: docTitle || activeTemplate.title,
+      });
+      onNotify(
+        outcome === 'shared'
+          ? 'تم تجهيز صورة PNG البيضاء — اختر الحفظ أو المشاركة من قائمة الهاتف.'
+          : 'تم تصدير صورة PNG بيضاء نظيفة بنجاح.',
+      );
     } catch {
       onNotify('تعذّر تصدير صورة PNG — جرّب من معاينة A4 أو استخدم طباعة PDF.', 'error');
     } finally {
@@ -2333,7 +2354,24 @@ export function LegalLibraryView({
             <span>{tab.label}</span>
           </button>
         ))}
+        {onOpenSavedTemplates && (
+          <button
+            type="button"
+            onClick={onOpenSavedTemplates}
+            className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold min-h-[44px] transition-colors whitespace-nowrap text-[#F0CB68] border border-[#D4AF37]/30 hover:bg-[#D4AF37]/12"
+          >
+            <Save className="w-4 h-4" />
+            <span>
+              صيغ مكتبي المحفوظة{experienceTemplates.length > 0 ? ` (${experienceTemplates.length})` : ''}
+            </span>
+          </button>
+        )}
       </div>
+      {isNativeApp() && mode === 'preview' && (
+        <p className="no-print text-[11px] text-[#C8BFA8] px-1">
+          داخل تطبيق الهاتف: زر الطباعة/PNG يفتح قائمة المشاركة الأصلية للطباعة أو الحفظ مباشرةً.
+        </p>
+      )}
 
       {/* TAB 1: PROBLEM FINDER */}
       {catalogTab === 'finder' && (

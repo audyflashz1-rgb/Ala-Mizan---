@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowRight,
@@ -15,6 +15,7 @@ import {
 import type { CaseFile, LawyerProfile, LegalFormDraft } from '../types/almizan';
 import { stripLawyerHonorific, uid } from '../lib/storage';
 import { SculptedSectionHeader } from './IllustratedOptionCard';
+import { isNativeApp, printOrShareElement } from '../lib/platformBridge';
 
 export type PortfolioTheme = 'classic' | 'gold' | 'modern';
 
@@ -136,7 +137,7 @@ interface DocumentPortfolioViewProps {
   onClearPreload?: () => void;
   onSaveForm: (form: LegalFormDraft) => void;
   onBack: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, tone?: 'normal' | 'error') => void;
 }
 
 export function DocumentPortfolioView({
@@ -283,11 +284,28 @@ export function DocumentPortfolioView({
     onNotify('تم حفظ حافظة المستندات في السجل محلياً.');
   };
 
+  const sheetRef = useRef<HTMLDivElement>(null);
+
   const handlePrint = () => {
     persistPortfolio();
-    setTimeout(() => {
-      window.print();
-    }, 100);
+    const shouldSwitchToPreview = isNativeApp() && mode !== 'preview';
+    if (shouldSwitchToPreview) {
+      setMode('preview');
+    }
+    setTimeout(async () => {
+      try {
+        const res = await printOrShareElement({
+          node: sheetRef.current,
+          filename: 'ala-mizan-document-portfolio.png',
+          title: 'حافظة المستندات A4',
+        });
+        if (res === 'shared') {
+          onNotify('تم تجهيز حافظة المستندات — اختر الطباعة أو الحفظ من قائمة الهاتف.');
+        }
+      } catch {
+        onNotify('تعذّر تجهيز الحافظة للطباعة على هذا الجهاز.', 'error');
+      }
+    }, shouldSwitchToPreview ? 260 : 120);
   };
 
   const handleOpenSaved = (draft: LegalFormDraft) => {
@@ -758,6 +776,7 @@ export function DocumentPortfolioView({
         className={`${
           mode === 'preview' ? 'block' : 'hidden print:block'
         } print-only-sheet bg-white text-[#111111] rounded-2xl shadow-2xl p-6 sm:p-10 print:p-6 print:rounded-none print:shadow-none`}
+        ref={sheetRef}
       >
         <div className={`${frameClass} p-6 sm:p-8 print:p-6 space-y-6`}>
           {/* Office Letterhead */}

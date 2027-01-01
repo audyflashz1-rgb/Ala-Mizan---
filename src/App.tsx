@@ -109,8 +109,14 @@ function AlaMizanApp() {
   const isSavingRef = useRef(false);
 
   const [hydrated, setHydrated] = useState(false);
-  // شاشة الترحيب تظهر مؤقتاً لمدة 5 ثوانٍ عند فتح التطبيق (مع زر دخول فوري)
-  const [showWelcome, setShowWelcome] = useState<boolean>(true);
+  // شاشة الترحيب تظهر أول مرة فقط لفتح أسرع (مع بقاء زر إعادة عرضها في الإعدادات)
+  const [showWelcome, setShowWelcome] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ala_mizan_welcome_seen_v1') !== '1';
+    } catch {
+      return false;
+    }
+  });
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [toolsInitialTab, setToolsInitialTab] = useState<'sync' | 'library' | 'backup' | 'team' | 'profile'>('sync');
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
@@ -1249,6 +1255,11 @@ function AlaMizanApp() {
     : null;
 
   const handleDismissWelcome = () => {
+    try {
+      localStorage.setItem('ala_mizan_welcome_seen_v1', '1');
+    } catch {
+      // ignore storage errors
+    }
     setShowWelcome(false);
     setActiveTab('dashboard');
     setSelectedCaseId(null);
@@ -1399,8 +1410,8 @@ function AlaMizanApp() {
 
 
 
-      {/* Main Content Canvas */}
-      <main className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-24 md:pb-12">
+      {/* Main Content Canvas — no z-index here so fixed modals escape above header (z-30) and mobile nav (z-40) */}
+      <main className="relative flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-24 md:pb-12">
         {activeCase ? (
           <CaseWorkspace
             profile={snapshot.profile}
@@ -1509,6 +1520,10 @@ function AlaMizanApp() {
             preselectedTemplateId={libraryPreselectId}
             onClearPreselect={() => setLibraryPreselectId(null)}
             onSaveForm={handleSaveForm}
+            onOpenSavedTemplates={() => {
+              setToolsInitialTab('library');
+              setActiveTab('tools');
+            }}
             onBack={() => setActiveTab('dashboard')}
             onNotify={notify}
           />
