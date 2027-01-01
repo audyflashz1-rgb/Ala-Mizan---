@@ -35,17 +35,59 @@ service cloud.firestore {
       return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
 
+    function isOptInt(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptMapList(data, field, maxItems) {
+      return !(field in data) || (
+        data[field] is list
+        && data[field].size() <= maxItems
+        && (data[field].size() == 0 || data[field][0] is map)
+      );
+    }
+
+    function isOptStringList(data, field, maxItems) {
+      return !(field in data) || (
+        data[field] is list
+        && data[field].size() <= maxItems
+        && (data[field].size() == 0 || data[field][0] is string)
+      );
+    }
+
+    function isOptStringMap(data, field, maxKeys) {
+      return !(field in data) || (
+        data[field] is map && data[field].keys().size() <= maxKeys
+      );
+    }
+
     // --- Validation Blueprints (Anti-Update-Gap) ---
     function isValidProfile(data, userId) {
       return data.keys().hasAll(['ownerId', 'fullName', 'localUpdatedAt', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'fullName', 'barNumber', 'barGrade', 'phone', 'officeAddress', 'whatsappSignature', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'fullName', 'barNumber', 'barGrade', 'phone', 'officeAddress',
+          'nationalId', 'poaNumberAndYear', 'poaTypeAndOffice',
+          'whatsappSignature', 'customHolidays',
+          'customMisdemeanorTypes', 'customFelonyTypes', 'customViolationTypes',
+          'backupReminderDays',
+          'revision', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
         && data.ownerId == userId
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160
         && isOptString(data, 'barNumber', 64)
         && isOptString(data, 'barGrade', 80)
         && isOptString(data, 'phone', 40)
         && isOptString(data, 'officeAddress', 300)
+        && isOptString(data, 'nationalId', 24)
+        && isOptString(data, 'poaNumberAndYear', 120)
+        && isOptString(data, 'poaTypeAndOffice', 200)
         && isOptString(data, 'whatsappSignature', 200)
+        && isOptMapList(data, 'customHolidays', 120)
+        && isOptStringList(data, 'customMisdemeanorTypes', 120)
+        && isOptStringList(data, 'customFelonyTypes', 120)
+        && isOptStringList(data, 'customViolationTypes', 120)
+        && isOptInt(data, 'backupReminderDays', 1, 90)
+        && isOptInt(data, 'revision', 0, 10000000)
         && data.localUpdatedAt is string && data.localUpdatedAt.size() <= 64
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -53,25 +95,50 @@ service cloud.firestore {
 
     function isValidCase(data, userId, caseId) {
       return data.keys().hasAll(['id', 'ownerId', 'caseNumber', 'caseYear', 'caseType', 'courtName', 'status', 'localUpdatedAt', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'caseNumber', 'caseYear', 'caseType', 'courtName', 'status', 'clientRole', 'subject', 'payload', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'caseNumber', 'caseYear', 'caseType', 'courtName', 'status',
+          'clientRole', 'subject', 'payload', 'chunkCount', 'revision',
+          'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
         && data.id == caseId
         && data.ownerId == userId
         && data.caseNumber is string && data.caseNumber.size() >= 1 && data.caseNumber.size() <= 64
         && data.caseYear is string && data.caseYear.size() >= 4 && data.caseYear.size() <= 8
-        && data.caseType in ['criminal', 'civil', 'family', 'admin', 'economic', 'labor']
+        && data.caseType in ['misdemeanor', 'felony', 'violation', 'criminal', 'civil', 'family', 'admin', 'economic', 'labor']
         && data.courtName is string && data.courtName.size() >= 1 && data.courtName.size() <= 200
         && data.status in ['active', 'pending_ruling', 'appeal', 'archived']
         && isOptString(data, 'clientRole', 80)
         && isOptString(data, 'subject', 400)
         && isOptString(data, 'payload', 180000)
+        && isOptInt(data, 'chunkCount', 0, 40)
+        && isOptInt(data, 'revision', 0, 10000000)
         && data.localUpdatedAt is string && data.localUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCaseChunk(data, userId, caseId, chunkId) {
+      return data.keys().hasAll(['id', 'ownerId', 'caseId', 'index', 'totalChunks', 'data', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'caseId', 'index', 'totalChunks', 'data', 'revision', 'createdAt', 'updatedAt'])
+        && data.id == chunkId
+        && data.ownerId == userId
+        && data.caseId == caseId
+        && data.index is int && data.index >= 0 && data.index < 40
+        && data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 40
+        && data.index < data.totalChunks
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 160000
+        && isOptInt(data, 'revision', 0, 10000000)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidSession(data, userId, sessionId) {
       return data.keys().hasAll(['id', 'ownerId', 'caseId', 'date', 'localUpdatedAt', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'caseId', 'date', 'time', 'court', 'hall', 'rollNumber', 'decision', 'nextDate', 'requiredAction', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'caseId', 'date', 'time', 'court', 'hall', 'rollNumber',
+          'decision', 'nextDate', 'requiredAction', 'appealNote', 'clientNotifiedAt',
+          'revision', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
         && data.id == sessionId
         && data.ownerId == userId
         && isValidId(data.caseId)
@@ -83,6 +150,36 @@ service cloud.firestore {
         && isOptString(data, 'decision', 1200)
         && isOptString(data, 'nextDate', 32)
         && isOptString(data, 'requiredAction', 1000)
+        && isOptString(data, 'appealNote', 800)
+        && isOptString(data, 'clientNotifiedAt', 64)
+        && isOptInt(data, 'revision', 0, 10000000)
+        && data.localUpdatedAt is string && data.localUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFormDraft(data, userId, formId) {
+      return data.keys().hasAll(['id', 'ownerId', 'caseId', 'templateId', 'title', 'copiesCount', 'reviewedByLawyer', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'caseId', 'templateId', 'title', 'targetOffice', 'copiesCount',
+          'filledFields', 'bodyText', 'checklist', 'reviewedByLawyer', 'reviewedAt',
+          'errandOutcome', 'errandCompletedAt', 'revision', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id == formId
+        && data.ownerId == userId
+        && isValidId(data.caseId)
+        && data.templateId is string && data.templateId.size() >= 1 && data.templateId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && isOptString(data, 'targetOffice', 240)
+        && data.copiesCount is int && data.copiesCount >= 0 && data.copiesCount <= 500
+        && isOptStringMap(data, 'filledFields', 100)
+        && isOptString(data, 'bodyText', 40000)
+        && isOptMapList(data, 'checklist', 100)
+        && data.reviewedByLawyer is bool
+        && isOptString(data, 'reviewedAt', 64)
+        && isOptString(data, 'errandOutcome', 1000)
+        && isOptString(data, 'errandCompletedAt', 64)
+        && isOptInt(data, 'revision', 0, 10000000)
         && data.localUpdatedAt is string && data.localUpdatedAt.size() <= 64
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -90,13 +187,18 @@ service cloud.firestore {
 
     function isValidTemplate(data, userId, templateId) {
       return data.keys().hasAll(['id', 'ownerId', 'title', 'category', 'bodyRedacted', 'localUpdatedAt', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'title', 'category', 'bodyRedacted', 'legalBasis', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'category', 'bodyRedacted', 'legalBasis',
+          'redactionCount', 'revision', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
         && data.id == templateId
         && data.ownerId == userId
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
         && data.bodyRedacted is string && data.bodyRedacted.size() >= 1 && data.bodyRedacted.size() <= 40000
         && isOptString(data, 'legalBasis', 600)
+        && isOptInt(data, 'redactionCount', 0, 100000)
+        && isOptInt(data, 'revision', 0, 10000000)
         && data.localUpdatedAt is string && data.localUpdatedAt.size() <= 64
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -104,7 +206,10 @@ service cloud.firestore {
 
     function isValidCollaborator(data, userId, collabId) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'role', 'status', 'localUpdatedAt', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'name', 'email', 'role', 'status', 'assignedCaseIds', 'localUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'email', 'role', 'status', 'assignedCaseIds',
+          'revision', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
         && data.id == collabId
         && data.ownerId == userId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
@@ -112,6 +217,7 @@ service cloud.firestore {
         && data.role in ['partner', 'trainee']
         && data.status in ['active', 'revoked']
         && isOptString(data, 'assignedCaseIds', 4000)
+        && isOptInt(data, 'revision', 0, 10000000)
         && data.localUpdatedAt is string && data.localUpdatedAt.size() <= 64
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -130,7 +236,14 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'barNumber', 'barGrade', 'phone', 'officeAddress', 'whatsappSignature', 'localUpdatedAt', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'barNumber', 'barGrade', 'phone', 'officeAddress',
+          'nationalId', 'poaNumberAndYear', 'poaTypeAndOffice',
+          'whatsappSignature', 'customHolidays',
+          'customMisdemeanorTypes', 'customFelonyTypes', 'customViolationTypes',
+          'backupReminderDays',
+          'revision', 'localUpdatedAt', 'updatedAt'
+        ]);
       allow delete: if isValidId(userId) && isOwner(userId);
 
       // Cases subcollection
@@ -147,8 +260,34 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['caseNumber', 'caseYear', 'caseType', 'courtName', 'status', 'clientRole', 'subject', 'payload', 'localUpdatedAt', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'caseNumber', 'caseYear', 'caseType', 'courtName', 'status',
+            'clientRole', 'subject', 'payload', 'chunkCount', 'revision',
+            'localUpdatedAt', 'updatedAt'
+          ]);
         allow delete: if isValidId(userId) && isValidId(caseId) && isOwner(userId);
+
+        // Chunks subcollection for oversized cases exceeding single-doc safe limit
+        match /chunks/{chunkId} {
+          allow get: if isValidId(userId) && isValidId(caseId) && isValidId(chunkId) && isOwner(userId)
+            && get(/databases/$(database)/documents/users/$(userId)/cases/$(caseId)).data.ownerId == request.auth.uid;
+          allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+          allow create: if isValidId(userId) && isValidId(caseId) && isValidId(chunkId) && isOwner(userId)
+            && isValidCaseChunk(incoming(), userId, caseId, chunkId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && getAfter(/databases/$(database)/documents/users/$(userId)/cases/$(caseId)).data.ownerId == request.auth.uid;
+          allow update: if isValidId(userId) && isValidId(caseId) && isValidId(chunkId) && isOwner(userId)
+            && isValidCaseChunk(incoming(), userId, caseId, chunkId)
+            && incoming().id == existing().id
+            && incoming().ownerId == existing().ownerId
+            && incoming().caseId == existing().caseId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['index', 'totalChunks', 'data', 'revision', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/users/$(userId)/cases/$(caseId)).data.ownerId == request.auth.uid;
+          allow delete: if isValidId(userId) && isValidId(caseId) && isValidId(chunkId) && isOwner(userId);
+        }
       }
 
       // Sessions subcollection
@@ -165,8 +304,34 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['caseId', 'date', 'time', 'court', 'hall', 'rollNumber', 'decision', 'nextDate', 'requiredAction', 'localUpdatedAt', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'caseId', 'date', 'time', 'court', 'hall', 'rollNumber',
+            'decision', 'nextDate', 'requiredAction', 'appealNote', 'clientNotifiedAt',
+            'revision', 'localUpdatedAt', 'updatedAt'
+          ]);
         allow delete: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+      }
+
+      // Official Forms & Drafts subcollection
+      match /forms/{formId} {
+        allow get: if isValidId(userId) && isValidId(formId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(formId) && isOwner(userId)
+          && isValidFormDraft(incoming(), userId, formId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(formId) && isOwner(userId)
+          && isValidFormDraft(incoming(), userId, formId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'caseId', 'templateId', 'title', 'targetOffice', 'copiesCount',
+            'filledFields', 'bodyText', 'checklist', 'reviewedByLawyer', 'reviewedAt',
+            'errandOutcome', 'errandCompletedAt', 'revision', 'localUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(formId) && isOwner(userId);
       }
 
       // Experience Library Templates (Redacted)
@@ -183,7 +348,10 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'bodyRedacted', 'legalBasis', 'localUpdatedAt', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'bodyRedacted', 'legalBasis',
+            'redactionCount', 'revision', 'localUpdatedAt', 'updatedAt'
+          ]);
         allow delete: if isValidId(userId) && isValidId(templateId) && isOwner(userId);
       }
 
@@ -201,7 +369,10 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'status', 'assignedCaseIds', 'localUpdatedAt', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'email', 'role', 'status', 'assignedCaseIds',
+            'revision', 'localUpdatedAt', 'updatedAt'
+          ]);
         allow delete: if isValidId(userId) && isValidId(collabId) && isOwner(userId);
       }
     }

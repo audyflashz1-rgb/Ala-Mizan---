@@ -1,14 +1,40 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, FolderPlus, Search, Trash2, X } from 'lucide-react';
-import type { CaseFile, CaseStatus, CaseType } from '../types/almizan';
+import type {
+  CaseFile,
+  CaseFinancialItem,
+  CaseRulingAndAppeal,
+  CaseStatus,
+  CaseType,
+  LawyerProfile,
+} from '../types/almizan';
 import {
   CASE_STATUS_LABELS,
   CASE_TYPE_LABELS,
   SYNC_STATE_LABELS,
 } from '../types/almizan';
+import {
+  QUICK_CREATE_CASE_TYPES,
+  createEmptyRulingState,
+  getDefaultClientRoles,
+  getProfileCustomOffenseTypes,
+  isCriminalCaseType,
+  mapPartyRoleFromLabel,
+  sanitizeDraftOnCaseTypeChange,
+  showsClaimValueField,
+} from '../lib/caseRules';
 import { createEmptyAngles, uid } from '../lib/storage';
+import { OffenseTypePicker } from './OffenseTypePicker';
+import {
+  CaseFinancialItemsSection,
+  CaseRulingAndAppealSection,
+} from './CaseDetailsSections';
+import { ARTWORK_MAP } from '../lib/visualAssets';
+import { SculptedSectionHeader } from './IllustratedOptionCard';
+import { GoldMotifArtwork } from './GoldMotifArtwork';
 
 interface CasesViewProps {
+  profile: LawyerProfile;
   cases: CaseFile[];
   showCreateModal: boolean;
   onCloseCreateModal: () => void;
@@ -16,9 +42,11 @@ interface CasesViewProps {
   onSaveCase: (caseFile: CaseFile) => void;
   onDeleteCase: (caseId: string) => void;
   onSelectCase: (caseId: string) => void;
+  onAddCustomOffenseType: (caseType: CaseType, newType: string) => void;
 }
 
 export function CasesView({
+  profile,
   cases,
   showCreateModal,
   onCloseCreateModal,
@@ -26,6 +54,7 @@ export function CasesView({
   onSaveCase,
   onDeleteCase,
   onSelectCase,
+  onAddCustomOffenseType,
 }: CasesViewProps) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | CaseType>('all');
@@ -36,6 +65,7 @@ export function CasesView({
   const [caseNumber, setCaseNumber] = useState('');
   const [caseYear, setCaseYear] = useState(String(new Date().getFullYear()));
   const [caseType, setCaseType] = useState<CaseType>('civil');
+  const [criminalOffenseType, setCriminalOffenseType] = useState('');
   const [courtName, setCourtName] = useState('');
   const [circuit, setCircuit] = useState('');
   const [clientName, setClientName] = useState('');
@@ -44,9 +74,18 @@ export function CasesView({
   const [clientRole, setClientRole] = useState('مدعي');
   const [opponentName, setOpponentName] = useState('');
   const [claimValue, setClaimValue] = useState('');
+  const [financialItems, setFinancialItems] = useState<CaseFinancialItem[]>([]);
+  const [rulingAndAppeal, setRulingAndAppeal] = useState<CaseRulingAndAppeal>(
+    createEmptyRulingState(),
+  );
   const [filingDate, setFilingDate] = useState(new Date().toISOString().slice(0, 10));
   const [subject, setSubject] = useState('');
   const [formError, setFormError] = useState('');
+
+  const hasLegacyCriminal = useMemo(
+    () => cases.some((c) => c.caseType === 'criminal'),
+    [cases],
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -61,16 +100,38 @@ export function CasesView({
           c.caseYear.includes(q) ||
           c.courtName.toLowerCase().includes(q) ||
           c.subject.toLowerCase().includes(q) ||
+          (c.criminalOffenseType || '').toLowerCase().includes(q) ||
           partiesText.toLowerCase().includes(q)
         );
       })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }, [cases, search, typeFilter, statusFilter]);
 
+  const handleCaseTypeChange = (nextType: CaseType) => {
+    const sanitized = sanitizeDraftOnCaseTypeChange(
+      {
+        caseType,
+        criminalOffenseType,
+        claimValue,
+        clientRole,
+        financialItems,
+        rulingAndAppeal,
+      },
+      nextType,
+    );
+    setCaseType(sanitized.caseType);
+    setCriminalOffenseType(sanitized.criminalOffenseType);
+    setClaimValue(sanitized.claimValue);
+    setClientRole(sanitized.clientRole);
+    setFinancialItems(sanitized.financialItems);
+    setRulingAndAppeal(sanitized.rulingAndAppeal);
+  };
+
   const resetForm = () => {
     setCaseNumber('');
     setCaseYear(String(new Date().getFullYear()));
     setCaseType('civil');
+    setCriminalOffenseType('');
     setCourtName('');
     setCircuit('');
     setClientName('');
@@ -79,6 +140,8 @@ export function CasesView({
     setClientRole('مدعي');
     setOpponentName('');
     setClaimValue('');
+    setFinancialItems([]);
+    setRulingAndAppeal(createEmptyRulingState());
     setFilingDate(new Date().toISOString().slice(0, 10));
     setSubject('');
     setFormError('');
@@ -91,20 +154,14 @@ export function CasesView({
       return;
     }
     const now = new Date().toISOString();
+    const isCriminal = isCriminalCaseType(caseType);
     const parties: CaseFile['parties'] = [];
     if (clientName.trim()) {
       parties.push({
         id: uid('party'),
         name: clientName.trim(),
         nationalId: clientNationalId.trim(),
-        role:
-          caseType === 'criminal'
-            ? clientRole.includes('متهم')
-              ? 'accused'
-              : 'complainant'
-            : clientRole.includes('مدعى عليه')
-              ? 'defendant'
-              : 'claimant',
+        role: mapPartyRoleFromLabel(caseType, clientRole, false),
         phone: clientPhone.trim(),
         address: '',
       });
@@ -114,39 +171,48 @@ export function CasesView({
         id: uid('party'),
         name: opponentName.trim(),
         nationalId: '',
-        role:
-          caseType === 'criminal'
-            ? clientRole.includes('متهم')
-              ? 'victim'
-              : 'accused'
-            : clientRole.includes('مدعى عليه')
-              ? 'claimant'
-              : 'defendant',
+        role: mapPartyRoleFromLabel(caseType, clientRole, true),
         phone: '',
         address: '',
       });
     }
+
+    const validClaimValue =
+      showsClaimValueField(caseType) && claimValue.trim() && Number(claimValue) > 0
+        ? Number(claimValue)
+        : undefined;
 
     const newCase: CaseFile = {
       id: uid('case'),
       caseNumber: caseNumber.trim(),
       caseYear: caseYear.trim() || String(new Date().getFullYear()),
       caseType,
+      criminalOffenseType: isCriminal && criminalOffenseType.trim() ? criminalOffenseType.trim() : undefined,
       courtName: courtName.trim(),
       circuit: circuit.trim(),
-      clientRole: clientRole.trim() || 'موكل',
+      clientRole: clientRole.trim() || (isCriminal ? 'متهم / مشكو في حقه' : 'موكل'),
       subject: subject.trim(),
-      stage: 'ملف قيد الدراسة والتحضير',
-      claimValueEgp: claimValue ? Number(claimValue) : undefined,
+      stage:
+        rulingAndAppeal.rulingStatus === 'issued'
+          ? rulingAndAppeal.appealStatus === 'yes'
+            ? 'في مرحلة الاستئناف'
+            : 'صدر فيها حكم'
+          : 'ملف قيد الدراسة والتحضير',
+      claimValueEgp: validClaimValue,
+      financialItems: financialItems.length > 0 ? financialItems : undefined,
+      rulingAndAppeal,
       filingDate,
-      status: 'active',
+      status:
+        rulingAndAppeal.rulingStatus === 'issued' && rulingAndAppeal.appealStatus === 'yes'
+          ? 'appeal'
+          : 'active',
       parties,
       timeline: [
         {
           id: uid('ev'),
           date: filingDate || now.slice(0, 10),
           title: 'إنشاء ملف القضية في آل ميزان',
-          description: `تم فتح الملف رقم ${caseNumber.trim()} لسنة ${caseYear.trim()} أمام ${courtName.trim()}.`,
+          description: `تم فتح الملف رقم ${caseNumber.trim()} لسنة ${caseYear.trim()} (${CASE_TYPE_LABELS[caseType]}${isCriminal && criminalOffenseType.trim() ? ` — ${criminalOffenseType.trim()}` : ''}) أمام ${courtName.trim()}.`,
           kind: 'filing',
         },
       ],
@@ -164,24 +230,27 @@ export function CasesView({
     onSelectCase(newCase.id);
   };
 
+  const isCriminalForm = isCriminalCaseType(caseType);
+  const roleSuggestions = getDefaultClientRoles(caseType);
+
   return (
     <div className="space-y-6 pb-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-3xl sm:text-4xl gold-text-foil">ملفات القضايا</h1>
-          <p className="text-sm text-[#B8B1A1] mt-1">
-            بحث سريع وعزل تام لبيانات كل قضية وموكل دون خلط بين الملفات أو الإصدارات
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onOpenCreateModal}
-          className="gold-btn-metallic inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold min-h-[44px] whitespace-nowrap shrink-0"
-        >
-          <FolderPlus className="w-4 h-4" />
-          <span>تسجيل قضية جديدة</span>
-        </button>
-      </div>
+      <SculptedSectionHeader
+        visual={ARTWORK_MAP.enforcement}
+        eyebrow="سجل القضايا المعزول لكل موكل"
+        title="ملفات القضايا"
+        subtitle="بحث سريع وعزل تام لبيانات كل قضية وموكل دون خلط بين الجنح والجنايات والمدني."
+        action={
+          <button
+            type="button"
+            onClick={onOpenCreateModal}
+            className="gold-btn-metallic inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold min-h-[44px] whitespace-nowrap shrink-0"
+          >
+            <FolderPlus className="w-4 h-4" />
+            <span>تسجيل قضية جديدة</span>
+          </button>
+        }
+      />
 
       {/* Search & Interactive Filters */}
       <div className="gold-surface-subtle rounded-2xl p-4 space-y-3">
@@ -191,7 +260,7 @@ export function CasesView({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="ابحث برقم القضية، السنة، المحكمة، اسم الموكل أو الخصم، أو الموضوع..."
+            placeholder="ابحث برقم القضية، السنة، المحكمة، نوع الجنحة أو الجناية، اسم الموكل أو الخصم..."
             className="w-full bg-[#0B0B0D] border border-[#D4AF37]/25 rounded-xl pr-10 pl-4 py-2.5 text-sm text-[#F7F3E8] placeholder:text-[#787166] min-h-[44px]"
           />
         </div>
@@ -203,11 +272,14 @@ export function CasesView({
             className="bg-[#0B0B0D] border border-[#D4AF37]/25 rounded-xl px-3 py-2 text-xs text-[#F7F3E8] min-h-[40px]"
           >
             <option value="all">جميع الأنواع</option>
-            {Object.entries(CASE_TYPE_LABELS).map(([k, label]) => (
+            {QUICK_CREATE_CASE_TYPES.map((k) => (
               <option key={k} value={k}>
-                {label}
+                {CASE_TYPE_LABELS[k]}
               </option>
             ))}
+            {hasLegacyCriminal && (
+              <option value="criminal">{CASE_TYPE_LABELS.criminal}</option>
+            )}
           </select>
 
           <select
@@ -232,15 +304,19 @@ export function CasesView({
 
       {/* Cases List */}
       {filtered.length === 0 ? (
-        <div className="gold-surface-card rounded-2xl p-10 text-center space-y-3">
-          <p className="text-base font-medium text-[#F7F3E8]">
-            {cases.length === 0 ? 'لم تُسجَّل أي قضية حتى الآن' : 'لا توجد نتائج مطابقة للبحث الحالي'}
-          </p>
-          <p className="text-xs text-[#B8B1A1]">
-            {cases.length === 0
-              ? 'اضغط «تسجيل قضية جديدة» لإنشاء أول ملف قضائي محلي مشفّر.'
-              : 'جرّب مسح كلمات البحث أو تغيير التصنيف.'}
-          </p>
+        <div className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#0C0C0F] p-10 text-center space-y-3">
+          <GoldMotifArtwork motif="new_case_folio" className="absolute inset-0 w-full h-full opacity-30" />
+          <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-l from-[#0C0C0F]/92 via-[#0C0C0F]/75 to-[#0C0C0F]/35" />
+          <div className="relative z-10 space-y-2">
+            <p className="text-base font-semibold text-[#F7F3E8]">
+              {cases.length === 0 ? 'لم تُسجَّل أي قضية حتى الآن' : 'لا توجد نتائج مطابقة للبحث الحالي'}
+            </p>
+            <p className="text-xs text-[#C8BFA8]">
+              {cases.length === 0
+                ? 'اضغط «تسجيل قضية جديدة» لإنشاء أول ملف قضائي محلي مشفّر.'
+                : 'جرّب مسح كلمات البحث أو تغيير التصنيف.'}
+            </p>
+          </div>
         </div>
       ) : (
         <div className="gold-surface-card rounded-2xl divide-y divide-[#D4AF37]/14 overflow-hidden">
@@ -263,6 +339,12 @@ export function CasesView({
                     </span>
                     <span className="text-xs text-[#9E9788]">·</span>
                     <span className="text-xs text-[#C8BFA8]">{CASE_TYPE_LABELS[c.caseType]}</span>
+                    {c.criminalOffenseType && (
+                      <>
+                        <span className="text-xs text-[#9E9788]">—</span>
+                        <span className="text-xs text-[#F0CB68]">{c.criminalOffenseType}</span>
+                      </>
+                    )}
                     {c.isSample && (
                       <span className="text-xs text-amber-300">· ملف تدريبي للعرض</span>
                     )}
@@ -333,8 +415,8 @@ export function CasesView({
               <div>
                 <h2 className="font-display text-2xl gold-text-foil">تسجيل ملف قضية جديد</h2>
                 <p className="text-xs text-[#B8B1A1]">
-                  تُحفظ البيانات محلياً فوراً وتُدرج في صندوق المزامنة عند الاتصال. القيم غير
-                  المعروفة تُترك فارغة دون تخمين.
+                  تتغيّر الحقول ومسار الحكم والطعن تلقائياً حسب نوع القضية. لا تُطلب مواد الاتهام
+                  أو رقم الحصر أو الوصف القانوني لإنشاء الملف.
                 </p>
               </div>
               <button
@@ -371,29 +453,48 @@ export function CasesView({
                   />
                 </label>
                 <label className="space-y-1.5 text-xs">
-                  <span className="text-[#C8B1A1]">نوع القضية</span>
+                  <span className="text-[#F5D982] font-medium">نوع القضية *</span>
                   <select
                     value={caseType}
-                    onChange={(e) => setCaseType(e.target.value as CaseType)}
-                    className="w-full bg-[#0B0B0D] border border-[#D4AF37]/25 rounded-xl px-3 py-2.5 text-sm text-[#F7F3E8] min-h-[44px]"
+                    onChange={(e) => handleCaseTypeChange(e.target.value as CaseType)}
+                    className="w-full bg-[#0B0B0D] border border-[#D4AF37]/40 rounded-xl px-3 py-2.5 text-sm text-[#F7F3E8] min-h-[44px]"
                   >
-                    {Object.entries(CASE_TYPE_LABELS).map(([k, label]) => (
+                    {QUICK_CREATE_CASE_TYPES.map((k) => (
                       <option key={k} value={k}>
-                        {label}
+                        {CASE_TYPE_LABELS[k]}
                       </option>
                     ))}
                   </select>
                 </label>
               </div>
 
+              {/* Conditional Criminal Offense Type Picker (ONLY for جنحة / جناية / مخالفة) */}
+              {isCriminalForm && (
+                <div className="rounded-xl border border-[#D4AF37]/28 bg-[#121218]/90 p-3.5">
+                  <OffenseTypePicker
+                    caseType={caseType}
+                    value={criminalOffenseType}
+                    customTypes={getProfileCustomOffenseTypes(profile, caseType)}
+                    onChange={setCriminalOffenseType}
+                    onAddCustomType={onAddCustomOffenseType}
+                  />
+                </div>
+              )}
+
               <div className="grid sm:grid-cols-2 gap-3">
                 <label className="space-y-1.5 text-xs">
-                  <span className="text-[#C8BFA8]">المحكمة / النيابة المختصة *</span>
+                  <span className="text-[#C8BFA8]">
+                    {isCriminalForm ? 'المحكمة / النيابة / القسم *' : 'المحكمة المختصة *'}
+                  </span>
                   <input
                     required
                     value={courtName}
                     onChange={(e) => setCourtName(e.target.value)}
-                    placeholder="مثال: محكمة جنوب القاهرة الابتدائية"
+                    placeholder={
+                      isCriminalForm
+                        ? 'مثال: جنح مدينة نصر / جنايات القاهرة'
+                        : 'مثال: محكمة جنوب القاهرة الابتدائية'
+                    }
                     className="w-full bg-[#0B0B0D] border border-[#D4AF37]/25 rounded-xl px-3 py-2.5 text-sm text-[#F7F3E8] min-h-[44px]"
                   />
                 </label>
@@ -402,7 +503,11 @@ export function CasesView({
                   <input
                     value={circuit}
                     onChange={(e) => setCircuit(e.target.value)}
-                    placeholder="مثال: الدائرة 12 مدني كلي"
+                    placeholder={
+                      isCriminalForm
+                        ? 'مثال: الدائرة الثالثة جنايات'
+                        : 'مثال: الدائرة 12 مدني كلي'
+                    }
                     className="w-full bg-[#0B0B0D] border border-[#D4AF37]/25 rounded-xl px-3 py-2.5 text-sm text-[#F7F3E8] min-h-[44px]"
                   />
                 </label>
@@ -423,9 +528,15 @@ export function CasesView({
                   <input
                     value={clientRole}
                     onChange={(e) => setClientRole(e.target.value)}
-                    placeholder="مدعي / مدعى عليه / متهم"
+                    list="almizan-role-suggestions"
+                    placeholder={roleSuggestions.join(' / ')}
                     className="w-full bg-[#0B0B0D] border border-[#D4AF37]/25 rounded-xl px-3 py-2.5 text-sm text-[#F7F3E8] min-h-[44px]"
                   />
+                  <datalist id="almizan-role-suggestions">
+                    {roleSuggestions.map((r) => (
+                      <option key={r} value={r} />
+                    ))}
+                  </datalist>
                 </label>
                 <label className="space-y-1.5 text-xs">
                   <span className="text-[#C8BFA8]">هاتف الموكل (لواتساب)</span>
@@ -440,7 +551,9 @@ export function CasesView({
 
               <div className="grid sm:grid-cols-2 gap-3">
                 <label className="space-y-1.5 text-xs">
-                  <span className="text-[#C8BFA8]">الرقم القومي للموكل (حساس — يُحفظ مشفّراً بالنسخ)</span>
+                  <span className="text-[#C8BFA8]">
+                    الرقم القومي للموكل (حساس — يُحفظ مشفّراً بالنسخ)
+                  </span>
                   <input
                     value={clientNationalId}
                     onChange={(e) => setClientNationalId(e.target.value)}
@@ -450,7 +563,9 @@ export function CasesView({
                   />
                 </label>
                 <label className="space-y-1.5 text-xs">
-                  <span className="text-[#C8BFA8]">اسم الخصم الرئيسي</span>
+                  <span className="text-[#C8BFA8]">
+                    {isCriminalForm ? 'الطرف الآخر (المجني عليه / المتهم)' : 'اسم الخصم الرئيسي'}
+                  </span>
                   <input
                     value={opponentName}
                     onChange={(e) => setOpponentName(e.target.value)}
@@ -460,9 +575,11 @@ export function CasesView({
                 </label>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3">
+              <div className={`grid gap-3 ${showsClaimValueField(caseType) ? 'sm:grid-cols-2' : 'sm:grid-cols-1'}`}>
                 <label className="space-y-1.5 text-xs">
-                  <span className="text-[#C8BFA8]">تاريخ القيد / الواقعة التقريبي</span>
+                  <span className="text-[#C8BFA8]">
+                    {isCriminalForm ? 'تاريخ الواقعة / القيد التقريبي' : 'تاريخ القيد التقريبي'}
+                  </span>
                   <input
                     type="date"
                     value={filingDate}
@@ -470,26 +587,50 @@ export function CasesView({
                     className="w-full bg-[#0B0B0D] border border-[#D4AF37]/25 rounded-xl px-3 py-2.5 text-sm text-[#F7F3E8] tabular-nums-ar min-h-[44px]"
                   />
                 </label>
-                <label className="space-y-1.5 text-xs">
-                  <span className="text-[#C8BFA8]">قيمة النزاع بالجنيه (لتحديد الاختصاص إن وُجدت)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={claimValue}
-                    onChange={(e) => setClaimValue(e.target.value)}
-                    placeholder="مثال: 250000"
-                    className="w-full bg-[#0B0B0D] border border-[#D4AF37]/25 rounded-xl px-3 py-2.5 text-sm text-[#F7F3E8] tabular-nums-ar min-h-[44px]"
-                  />
-                </label>
+
+                {/* ONLY render "قيمة النزاع بالجنيه" for non-criminal cases! */}
+                {showsClaimValueField(caseType) && (
+                  <label className="space-y-1.5 text-xs">
+                    <span className="text-[#C8BFA8]">
+                      قيمة النزاع بالجنيه (لتحديد الاختصاص إن وُجدت)
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={claimValue}
+                      onChange={(e) => setClaimValue(e.target.value)}
+                      placeholder="مثال: 250000"
+                      className="w-full bg-[#0B0B0D] border border-[#D4AF37]/25 rounded-xl px-3 py-2.5 text-sm text-[#F7F3E8] tabular-nums-ar min-h-[44px]"
+                    />
+                  </label>
+                )}
               </div>
 
+              {/* Separate Optional Financial Items Section (bail, fine, temp civil comp, expenses) */}
+              <CaseFinancialItemsSection
+                caseType={caseType}
+                items={financialItems}
+                onChange={setFinancialItems}
+              />
+
+              {/* Conditional Ruling, Opposition / Retrial, and Appeal Section */}
+              <CaseRulingAndAppealSection
+                caseType={caseType}
+                value={rulingAndAppeal}
+                onChange={setRulingAndAppeal}
+              />
+
               <label className="block space-y-1.5 text-xs">
-                <span className="text-[#C8BFA8]">موضوع القضية</span>
+                <span className="text-[#C8BFA8]">موضوع القضية (اختياري)</span>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  placeholder="وصف موجز ومحايد لموضوع النزاع دون خلط الوقائع بالتحليل..."
+                  placeholder={
+                    isCriminalForm
+                      ? 'وصف موجز ومحايد للواقعة أو الشكوى (اختياري — يمكن استكماله لاحقاً)...'
+                      : 'وصف موجز ومحايد لموضوع النزاع...'
+                  }
                   className="w-full bg-[#0B0B0D] border border-[#D4AF37]/25 rounded-xl px-3 py-2.5 text-sm text-[#F7F3E8]"
                 />
               </label>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, BookOpen, Calculator, CalendarClock, Scale, Users } from 'lucide-react';
+import { AlertTriangle, BookOpen, Calculator, CalendarClock, Scale, ShieldCheck, Users } from 'lucide-react';
 import type { HolidayEntry } from '../types/almizan';
 import {
   DEADLINE_RULES,
@@ -10,15 +10,18 @@ import {
   estimateJudicialFees,
   formatArabicDate,
 } from '../lib/legalEngine';
+import { PreFilingGateCard } from './PreFilingGateCard';
+import { ARTWORK_MAP, CALCULATOR_TAB_VISUALS } from '../lib/visualAssets';
+import { IllustratedOptionCard, SculptedSectionHeader } from './IllustratedOptionCard';
 
-type CalcTab = 'deadlines' | 'jurisdiction' | 'fees' | 'inheritance';
+type CalcTab = 'prefiling' | 'deadlines' | 'jurisdiction' | 'fees' | 'inheritance';
 
 interface CalculatorsViewProps {
   holidays: HolidayEntry[];
 }
 
 export function CalculatorsView({ holidays }: CalculatorsViewProps) {
-  const [tab, setTab] = useState<CalcTab>('deadlines');
+  const [tab, setTab] = useState<CalcTab>('prefiling');
 
   // Deadline state
   const [startDate, setStartDate] = useState('2026-01-01');
@@ -84,6 +87,7 @@ export function CalculatorsView({ holidays }: CalculatorsViewProps) {
   );
 
   const calcTabs: { id: CalcTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'prefiling', label: 'بوابة الفحص الإجرائي', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'deadlines', label: 'مواعيد الطعن والمدد', icon: <CalendarClock className="w-4 h-4" /> },
     { id: 'jurisdiction', label: 'الاختصاص القيمي', icon: <Scale className="w-4 h-4" /> },
     { id: 'fees', label: 'تقدير الرسوم القضائية', icon: <Calculator className="w-4 h-4" /> },
@@ -92,33 +96,28 @@ export function CalculatorsView({ holidays }: CalculatorsViewProps) {
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="space-y-1">
-        <h1 className="font-display text-3xl sm:text-4xl gold-text-foil">
-          الحاسبات القانونية الموثقة (أوفلاين)
-        </h1>
-        <p className="text-sm text-[#B8B1A1]">
-          لا يعرض «آل ميزان» أي نتيجة رقمية باعتبارها حقيقة نهائية دون عرض القاعدة القانونية،
-          التعديلات السارية، وتنبيهات عدم التحقق.
-        </p>
-      </div>
+      <SculptedSectionHeader
+        visual={ARTWORK_MAP.calculators}
+        eyebrow="أدوات حسابية موثّقة أوفلاين"
+        title="الحاسبات القانونية والفاحص الإجرائي"
+        subtitle="لا يعرض «آل ميزان» أي نتيجة رقمية دون بيان القاعدة القانونية، التعديلات السارية، وتنبيهات عدم التحقق."
+      />
 
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
         {calcTabs.map((t) => (
-          <button
+          <IllustratedOptionCard
             key={t.id}
-            type="button"
+            visual={CALCULATOR_TAB_VISUALS[t.id]}
+            variant="compact"
+            active={tab === t.id}
+            icon={t.icon}
+            title={t.label}
             onClick={() => setTab(t.id)}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 min-h-[44px] transition-colors ${
-              tab === t.id
-                ? 'gold-btn-metallic font-bold'
-                : 'bg-[#141418] text-[#B8B1A1] hover:text-white border border-[#D4AF37]/15'
-            }`}
-          >
-            {t.icon}
-            <span>{t.label}</span>
-          </button>
+          />
         ))}
       </div>
+
+      {tab === 'prefiling' && <PreFilingGateCard />}
 
       {tab === 'deadlines' && (
         <div className="grid lg:grid-cols-12 gap-6 items-start">
@@ -370,7 +369,10 @@ export function CalculatorsView({ holidays }: CalculatorsViewProps) {
           </section>
 
           <section className="lg:col-span-7 gold-surface-card rounded-2xl p-6 space-y-4">
-            <p className="text-xs text-amber-300">تقدير استرشادي أولي — يستلزم تحققاً رسمياً</p>
+            <p className="text-xs text-emerald-300">
+              حساب تشريعي جزئي موثق (م 1 قانون 90 لسنة 1944 + م 1 مكرراً قانون 36 لسنة 1975) — لا يشمل
+              الدمغات والرسوم الثابتة
+            </p>
             <p className="font-display text-4xl gold-text-foil tabular-nums-ar">
               {feeResult.totalApprox.toLocaleString('en-US')} EGP
             </p>

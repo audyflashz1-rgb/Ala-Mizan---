@@ -6,6 +6,10 @@ import {
   formatEgyptWhatsAppPhone,
 } from '../lib/formsLibrary';
 import { uid } from '../lib/storage';
+import { ConfirmDeleteDialog } from './SafetyDialogs';
+import { ARTWORK_MAP } from '../lib/visualAssets';
+import { SculptedSectionHeader } from './IllustratedOptionCard';
+import { GoldMotifArtwork } from './GoldMotifArtwork';
 
 interface SessionsViewProps {
   profile: LawyerProfile;
@@ -45,6 +49,7 @@ export function SessionsView({
   const [waSession, setWaSession] = useState<CourtSession | null>(null);
   const [waPhone, setWaPhone] = useState('');
   const [waText, setWaText] = useState('');
+  const [pendingDeleteSession, setPendingDeleteSession] = useState<CourtSession | null>(null);
 
   const todayIso = new Date().toISOString().slice(0, 10);
 
@@ -145,23 +150,22 @@ export function SessionsView({
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-3xl sm:text-4xl gold-text-foil">دفتر الرول والجلسات</h1>
-          <p className="text-sm text-[#B8B1A1] mt-1">
-            متابعة الجلسات والقرارات والمواعيد مع تجهيز إشعار واتساب رسمي للموكل خالٍ من البيانات
-            الداخلية
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowAdd(true)}
-          className="gold-btn-metallic inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold min-h-[44px] whitespace-nowrap shrink-0"
-        >
-          <CalendarPlus className="w-4 h-4" />
-          <span>تسجيل جلسة جديدة</span>
-        </button>
-      </div>
+      <SculptedSectionHeader
+        visual={ARTWORK_MAP.calculators}
+        eyebrow="جدول المحاكم والمواعيد"
+        title="دفتر الرول والجلسات"
+        subtitle="متابعة الجلسات والقرارات والمواعيد مع تجهيز إشعار واتساب رسمي للموكل خالٍ من البيانات الداخلية."
+        action={
+          <button
+            type="button"
+            onClick={() => setShowAdd(true)}
+            className="gold-btn-metallic inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold min-h-[44px] whitespace-nowrap shrink-0"
+          >
+            <CalendarPlus className="w-4 h-4" />
+            <span>تسجيل جلسة جديدة</span>
+          </button>
+        }
+      />
 
       {/* Filter Bar */}
       <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#141418] border border-[#D4AF37]/20">
@@ -186,11 +190,15 @@ export function SessionsView({
       </div>
 
       {visibleSessions.length === 0 ? (
-        <div className="gold-surface-card rounded-2xl p-10 text-center space-y-2">
-          <p className="text-sm font-medium text-[#F7F3E8]">لا توجد جلسات ضمن هذا النطاق</p>
-          <p className="text-xs text-[#9E9788]">
-            سجّل جلسة جديدة لتتبع الدور والقاعة والقرار وتجهيز إشعار واتساب رسمي للموكل.
-          </p>
+        <div className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#0C0C0F] p-10 text-center space-y-2">
+          <GoldMotifArtwork motif="deadlines_clock" className="absolute inset-0 w-full h-full opacity-30" />
+          <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-l from-[#0C0C0F]/92 via-[#0C0C0F]/75 to-[#0C0C0F]/35" />
+          <div className="relative z-10 space-y-2">
+            <p className="text-sm font-semibold text-[#F7F3E8]">لا توجد جلسات ضمن هذا النطاق</p>
+            <p className="text-xs text-[#C8BFA8]">
+              سجّل جلسة جديدة لتتبع الدور والقاعة والقرار وتجهيز إشعار واتساب رسمي للموكل.
+            </p>
+          </div>
         </div>
       ) : (
         <div className="gold-surface-card rounded-2xl divide-y divide-[#D4AF37]/14 overflow-hidden">
@@ -245,7 +253,7 @@ export function SessionsView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onDeleteSession(s.id)}
+                    onClick={() => setPendingDeleteSession(s)}
                     aria-label="حذف الجلسة"
                     className="p-2.5 rounded-xl text-[#9E9788] hover:text-red-300 hover:bg-red-500/10 min-h-[44px] min-w-[44px] flex items-center justify-center"
                   >
@@ -442,6 +450,19 @@ export function SessionsView({
             </div>
           </div>
         </div>
+      )}
+
+      {pendingDeleteSession && (
+        <ConfirmDeleteDialog
+          title="تأكيد حذف الجلسة"
+          targetLabel={`جلسة بتاريخ ${pendingDeleteSession.date} — ${pendingDeleteSession.court || 'بدون محكمة'}`}
+          warning="سيتم حذف سجل هذه الجلسة وقرارها وملاحظة الطعن من الجهاز وإدراج الحذف في صندوق المزامنة السحابية."
+          onConfirm={() => {
+            onDeleteSession(pendingDeleteSession.id);
+            setPendingDeleteSession(null);
+          }}
+          onCancel={() => setPendingDeleteSession(null)}
+        />
       )}
     </div>
   );

@@ -1,33 +1,73 @@
 import type {
-  AngleAnalysis,
-  AnglePerspective,
+  BackupRecord,
   CaseFile,
   CollaboratorRecord,
   CourtSession,
   ExperienceTemplate,
   LawyerProfile,
   LegalFormDraft,
+  StorageHealth,
+  SyncConflictRecord,
+  SyncLogEntry,
   SyncQueueItem,
+  VaultDocumentRecord,
+  VaultMeta,
   VaultSnapshot,
 } from '../types/almizan';
+import type { LegislationUserState } from '../types/legislation';
 import { DEFAULT_EGYPT_HOLIDAYS } from './legalEngine';
+import {
+  createEmptyLegislationUserState,
+  normalizeLegislationUserState,
+} from './legislationEngine';
 
-const DB_NAME = 'ala_mizan_vault_v1';
-const DB_VERSION = 1;
-const STORE_KEY = 'ala_mizan_state_v1';
+export const DB_NAME = 'ala_mizan_vault_v1';
+export const DB_VERSION = 3;
+const LEGACY_STORE_KEY = 'ala_mizan_state_v1';
+const PRE_MIGRATION_BACKUP_KEY = 'ala_mizan_pre_v2_backup';
+const MAX_SYNC_LOG_ENTRIES = 200;
+const MAX_BACKUP_HISTORY = 30;
+
+export function stripLawyerHonorific(name: string): string {
+  return (name || '')
+    .trim()
+    .replace(/^(?:الأستاذ|الاستاذ|أستاذ|استاذ|أ\.|أ\/)\s+/u, '')
+    .replace(/^(?:الأستاذ|الاستاذ|أستاذ|استاذ|أ\.|أ\/)\s+/u, '')
+    .trim();
+}
 
 export const DEFAULT_PROFILE: LawyerProfile = {
-  fullName: 'الأستاذ محمد زكريا السيد',
+  fullName: '',
   barNumber: '',
   barGrade: 'المحامي',
   phone: '',
   officeAddress: '',
-  whatsappSignature: 'مع خالص التقدير — مكتب الأستاذ محمد زكريا السيد المحامي (آل ميزان)',
+  whatsappSignature: '',
   customHolidays: DEFAULT_EGYPT_HOLIDAYS,
+  backupReminderDays: 7,
+  revision: 0,
   updatedAt: new Date().toISOString(),
 };
 
-export function createEmptyAngles(): Record<AnglePerspective, AngleAnalysis> {
+export const DEFAULT_VAULT_META: VaultMeta = {
+  schemaVersion: DB_VERSION,
+  backupReminderDays: 7,
+  backupHistory: [],
+};
+
+export function createEmptyAngles(): Record<
+  'claimant' | 'defense' | 'court',
+  {
+    perspective: 'claimant' | 'defense' | 'court';
+    provenFacts: string;
+    disputedFacts: string;
+    strengths: string;
+    weaknessesAndRisks: string;
+    keyArgumentsOrRequests: string;
+    missingOrToVerify: string;
+    updatedAt: string;
+  }
+> {
   const now = new Date().toISOString();
   return {
     claimant: {
@@ -65,7 +105,7 @@ export function createEmptyAngles(): Record<AnglePerspective, AngleAnalysis> {
 
 export function createInitialSnapshot(): VaultSnapshot {
   return {
-    version: 1,
+    version: 3,
     exportedAt: new Date().toISOString(),
     profile: DEFAULT_PROFILE,
     cases: [],
@@ -73,6 +113,8 @@ export function createInitialSnapshot(): VaultSnapshot {
     forms: [],
     templates: [],
     collaborators: [],
+    documents: [],
+    legislationState: createEmptyLegislationUserState(),
   };
 }
 
@@ -102,6 +144,7 @@ export function buildSampleData(): {
     status: 'active',
     syncState: 'local',
     isSample: true,
+    revision: 0,
     parties: [
       {
         id: 'p_demo_1',
@@ -249,6 +292,7 @@ export function buildSampleData(): {
     requiredAction: 'تجهيز أصل محضر الاستلام ومذكرة الدفاع مع مراجعة المحامي قبل الجلسة.',
     appealNote: 'الدعوى لم يصدر فيها حكم نهائي بعد.',
     syncState: 'local',
+    revision: 0,
     createdAt: now,
     updatedAt: now,
   };
@@ -259,9 +303,10 @@ export function buildSampleData(): {
     category: 'مدني وتجاري',
     bodyRedacted:
       'يلتمس الدفاع عن [الطرف #1 — محجوب] القضاء برفض المطالبة فيما يجاوز المسلم فعلياً، حيث إن الثابت من محضر الاستلام المؤرخ [تاريخ] عدم استكمال [الطرف #2 — محجوب] لالتزامه بالتسليم الكامل، ومن ثم يحق الامتناع عن الوفاء بما يقابل الجزء غير المنفذ.',
-    legalBasis: 'تُراجع المواد الحاكمة لعقد البيع/التوريد والدفع بعدم التنفيذ في القانون المدني المصري قبل الإيداع.',
+    legalBasis: 'المادة 161 من القانون المدني المصري رقم 131 لسنة 1948 (الدفع بعدم التنفيذ في العقود الملزمة للجانبين).',
     redactionCount: 2,
     syncState: 'local',
+    revision: 0,
     createdAt: now,
     updatedAt: now,
   };
@@ -269,100 +314,668 @@ export function buildSampleData(): {
   return { sampleCase, sampleSession, sampleTemplate };
 }
 
-function openVaultDB(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+export interface PersistedLocalState {
+  snapshot: VaultSnapshot;
+  syncQueue: SyncQueueItem[];
+  syncLog: SyncLogEntry[];
+  conflicts: SyncConflictRecord[];
+  meta: VaultMeta;
+}
+
+export interface SaveResult {
+  ok: boolean;
+  savedAt: string;
+  error?: string;
+  isQuotaExceeded?: boolean;
+}
+
+const V2_STORES = [
+  'cases',
+  'sessions',
+  'forms',
+  'templates',
+  'collaborators',
+  'documents',
+  'syncQueue',
+  'syncLog',
+  'conflicts',
+  'meta',
+] as const;
+
+const DOCUMENT_BLOBS_STORE = 'documentBlobs';
+
+export function normalizeSnapshot(input?: Partial<VaultSnapshot> | null): VaultSnapshot {
+  const base = createInitialSnapshot();
+  if (!input) return base;
+  const profile: LawyerProfile = {
+    ...DEFAULT_PROFILE,
+    ...(input.profile || {}),
+    customHolidays:
+      Array.isArray(input.profile?.customHolidays) && input.profile.customHolidays.length > 0
+        ? input.profile.customHolidays
+        : DEFAULT_EGYPT_HOLIDAYS,
+    customMisdemeanorTypes: Array.isArray(input.profile?.customMisdemeanorTypes)
+      ? input.profile.customMisdemeanorTypes.filter((x): x is string => typeof x === 'string')
+      : [],
+    customFelonyTypes: Array.isArray(input.profile?.customFelonyTypes)
+      ? input.profile.customFelonyTypes.filter((x): x is string => typeof x === 'string')
+      : [],
+    customViolationTypes: Array.isArray(input.profile?.customViolationTypes)
+      ? input.profile.customViolationTypes.filter((x): x is string => typeof x === 'string')
+      : [],
+    backupReminderDays:
+      typeof input.profile?.backupReminderDays === 'number' && input.profile.backupReminderDays >= 1
+        ? input.profile.backupReminderDays
+        : 7,
+    revision: typeof input.profile?.revision === 'number' ? input.profile.revision : 0,
+  };
+  return {
+    version: 3,
+    exportedAt: input.exportedAt || base.exportedAt,
+    profile,
+    cases: Array.isArray(input.cases) ? input.cases : [],
+    sessions: Array.isArray(input.sessions) ? input.sessions : [],
+    forms: Array.isArray(input.forms) ? input.forms : [],
+    templates: Array.isArray(input.templates) ? input.templates : [],
+    collaborators: Array.isArray(input.collaborators) ? input.collaborators : [],
+    documents: Array.isArray(input.documents) ? input.documents : [],
+    legislationState: normalizeLegislationUserState(input.legislationState),
+  };
+}
+
+/**
+ * Pure deterministic migration helper (v1 single-blob -> v2 normalized state)
+ * Preserves every existing entity, field, and sync queue record intact.
+ */
+export function migrateLegacyV1State(legacy: {
+  snapshot?: Partial<VaultSnapshot>;
+  syncQueue?: SyncQueueItem[];
+  syncLog?: SyncLogEntry[];
+  conflicts?: SyncConflictRecord[];
+  meta?: Partial<VaultMeta>;
+}): PersistedLocalState {
+  const normalizedSnapshot = normalizeSnapshot(legacy.snapshot);
+  const meta: VaultMeta = {
+    ...DEFAULT_VAULT_META,
+    ...(legacy.meta || {}),
+    schemaVersion: DB_VERSION,
+    backupReminderDays: normalizedSnapshot.profile.backupReminderDays || 7,
+    backupHistory: Array.isArray(legacy.meta?.backupHistory)
+      ? legacy.meta.backupHistory.slice(0, MAX_BACKUP_HISTORY)
+      : [],
+  };
+  return {
+    snapshot: normalizedSnapshot,
+    syncQueue: Array.isArray(legacy.syncQueue) ? legacy.syncQueue : [],
+    syncLog: Array.isArray(legacy.syncLog)
+      ? legacy.syncLog.slice(0, MAX_SYNC_LOG_ENTRIES)
+      : [],
+    conflicts: Array.isArray(legacy.conflicts) ? legacy.conflicts : [],
+    meta,
+  };
+}
+
+function openVaultDB(): Promise<{ db: IDBDatabase | null; error?: string }> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.resolve({ db: null, error: 'متصفحك لا يدعم قاعدة البيانات المحلية IndexedDB.' });
+  }
   return new Promise((resolve) => {
     try {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
+        // Preserve legacy kv store untouched for pre-migration safety backups
         if (!db.objectStoreNames.contains('kv')) {
           db.createObjectStore('kv');
         }
+        for (const storeName of V2_STORES) {
+          if (!db.objectStoreNames.contains(storeName)) {
+            if (storeName === 'meta') {
+              db.createObjectStore(storeName);
+            } else {
+              db.createObjectStore(storeName, { keyPath: 'id' });
+            }
+          }
+        }
+        if (!db.objectStoreNames.contains(DOCUMENT_BLOBS_STORE)) {
+          const blobStore = db.createObjectStore(DOCUMENT_BLOBS_STORE, { keyPath: 'versionId' });
+          blobStore.createIndex('documentId', 'documentId', { unique: false });
+        }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
+      req.onsuccess = () => resolve({ db: req.result });
+      req.onerror = () =>
+        resolve({
+          db: null,
+          error: req.error?.message || 'تعذّر فتح قاعدة البيانات المحلية IndexedDB.',
+        });
+      req.onblocked = () =>
+        resolve({
+          db: null,
+          error: 'قاعدة البيانات المحلية قيد الاستخدام في نافذة أخرى — أعد تحميل الصفحة.',
+        });
+    } catch (err) {
+      resolve({
+        db: null,
+        error: err instanceof Error ? err.message : 'خطأ غير متوقع عند فتح التخزين المحلي.',
+      });
     }
   });
 }
 
-export interface PersistedLocalState {
-  snapshot: VaultSnapshot;
-  syncQueue: SyncQueueItem[];
+function readAllFromStore<T>(store: IDBObjectStore): Promise<T[]> {
+  return new Promise((resolve, reject) => {
+    const req = store.getAll();
+    req.onsuccess = () => resolve((req.result as T[]) || []);
+    req.onerror = () => reject(req.error);
+  });
 }
 
-export async function loadLocalState(): Promise<PersistedLocalState> {
-  const fallback: PersistedLocalState = {
+function readKey<T>(store: IDBObjectStore, key: IDBValidKey): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const req = store.get(key);
+    req.onsuccess = () => resolve(req.result as T | undefined);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function syncStoreContents<T extends { id: string }>(store: IDBObjectStore, items: T[]): void {
+  store.clear();
+  for (const item of items) {
+    if (item && typeof item.id === 'string' && item.id.length > 0) {
+      store.put(item);
+    }
+  }
+}
+
+export async function loadLocalState(): Promise<{
+  state: PersistedLocalState;
+  migratedFrom?: 'v1_idb' | 'legacy_localstorage';
+  loadError?: string;
+}> {
+  const emptyState: PersistedLocalState = {
     snapshot: createInitialSnapshot(),
     syncQueue: [],
+    syncLog: [],
+    conflicts: [],
+    meta: { ...DEFAULT_VAULT_META },
   };
 
-  const db = await openVaultDB();
-  if (db) {
+  const { db, error } = await openVaultDB();
+  if (!db) {
+    // Only attempt read-only legacy recovery if IndexedDB itself is unavailable
     try {
-      const data = await new Promise<PersistedLocalState | undefined>((resolve) => {
-        const tx = db.transaction('kv', 'readonly');
-        const req = tx.objectStore('kv').get(STORE_KEY);
-        req.onsuccess = () => resolve(req.result as PersistedLocalState | undefined);
-        req.onerror = () => resolve(undefined);
-      });
-      if (data && data.snapshot) {
-        return {
-          snapshot: {
-            ...createInitialSnapshot(),
-            ...data.snapshot,
-            profile: {
-              ...DEFAULT_PROFILE,
-              ...(data.snapshot.profile || {}),
-              customHolidays:
-                data.snapshot.profile?.customHolidays?.length
-                  ? data.snapshot.profile.customHolidays
-                  : DEFAULT_EGYPT_HOLIDAYS,
-            },
-          },
-          syncQueue: Array.isArray(data.syncQueue) ? data.syncQueue : [],
-        };
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LEGACY_STORE_KEY) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PersistedLocalState>;
+        if (parsed?.snapshot) {
+          return {
+            state: migrateLegacyV1State(parsed),
+            migratedFrom: 'legacy_localstorage',
+            loadError: error,
+          };
+        }
       }
     } catch {
-      // fall through to localStorage
+      // ignore read errors
     }
+    return { state: emptyState, loadError: error };
   }
 
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as PersistedLocalState;
-      if (parsed?.snapshot) return parsed;
-    }
-  } catch {
-    // ignore storage errors
-  }
+    // Check if v2/v3 meta exists
+    const readTx = db.transaction(['meta', 'kv', 'cases', 'sessions', 'forms', 'templates', 'collaborators', 'documents', 'syncQueue', 'syncLog', 'conflicts'], 'readonly');
+    const [
+      metaRec,
+      profileRec,
+      legislationRec,
+      cases,
+      sessions,
+      forms,
+      templates,
+      collaborators,
+      documents,
+      syncQueue,
+      syncLog,
+      conflicts,
+      legacyBlob,
+    ] = await Promise.all([
+      readKey<VaultMeta>(readTx.objectStore('meta'), 'vaultMeta'),
+      readKey<LawyerProfile>(readTx.objectStore('meta'), 'profile'),
+      readKey<LegislationUserState>(readTx.objectStore('meta'), 'legislationState'),
+      readAllFromStore<CaseFile>(readTx.objectStore('cases')),
+      readAllFromStore<CourtSession>(readTx.objectStore('sessions')),
+      readAllFromStore<LegalFormDraft>(readTx.objectStore('forms')),
+      readAllFromStore<ExperienceTemplate>(readTx.objectStore('templates')),
+      readAllFromStore<CollaboratorRecord>(readTx.objectStore('collaborators')),
+      readAllFromStore<VaultDocumentRecord>(readTx.objectStore('documents')),
+      readAllFromStore<SyncQueueItem>(readTx.objectStore('syncQueue')),
+      readAllFromStore<SyncLogEntry>(readTx.objectStore('syncLog')),
+      readAllFromStore<SyncConflictRecord>(readTx.objectStore('conflicts')),
+      readKey<Partial<PersistedLocalState>>(readTx.objectStore('kv'), LEGACY_STORE_KEY),
+    ]);
 
-  return fallback;
+    const hasV2Data = Boolean(
+      metaRec ||
+        profileRec ||
+        legislationRec ||
+        cases.length > 0 ||
+        sessions.length > 0 ||
+        forms.length > 0 ||
+        templates.length > 0 ||
+        collaborators.length > 0 ||
+        documents.length > 0,
+    );
+
+    if (hasV2Data) {
+      db.close();
+      return {
+        state: {
+          snapshot: normalizeSnapshot({
+            version: 3,
+            exportedAt: new Date().toISOString(),
+            profile: profileRec || DEFAULT_PROFILE,
+            cases,
+            sessions,
+            forms,
+            templates,
+            collaborators,
+            documents,
+            legislationState: normalizeLegislationUserState(legislationRec),
+          }),
+          syncQueue: syncQueue.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+          syncLog: syncLog.sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, MAX_SYNC_LOG_ENTRIES),
+          conflicts,
+          meta: {
+            ...DEFAULT_VAULT_META,
+            ...(metaRec || {}),
+            schemaVersion: DB_VERSION,
+          },
+        },
+      };
+    }
+
+    // Safe v1 -> v2 upgrade: freeze pre-migration snapshot first, never delete legacy kv blob
+    if (legacyBlob && legacyBlob.snapshot) {
+      const migrated = migrateLegacyV1State(legacyBlob);
+      migrated.syncLog = appendSyncLog(migrated.syncLog, {
+        level: 'info',
+        action: 'db_migration',
+        message: `تمت ترقية الخزنة المحلية بأمان إلى الإصدار ${DB_VERSION} (${migrated.snapshot.cases.length} قضية، ${migrated.snapshot.sessions.length} جلسة، ${migrated.snapshot.forms.length} مسودة) مع حفظ نسخة أمان داخلية.`,
+      });
+      // Save pre-migration snapshot inside kv store
+      await new Promise<void>((resolve, reject) => {
+        const migTx = db.transaction(['kv', ...V2_STORES], 'readwrite');
+        migTx.objectStore('kv').put(
+          { savedAt: new Date().toISOString(), reason: 'pre_v2_migration', data: legacyBlob },
+          PRE_MIGRATION_BACKUP_KEY,
+        );
+        migTx.objectStore('meta').put(migrated.snapshot.profile, 'profile');
+        migTx.objectStore('meta').put(migrated.meta, 'vaultMeta');
+        syncStoreContents(migTx.objectStore('cases'), migrated.snapshot.cases);
+        syncStoreContents(migTx.objectStore('sessions'), migrated.snapshot.sessions);
+        syncStoreContents(migTx.objectStore('forms'), migrated.snapshot.forms);
+        syncStoreContents(migTx.objectStore('templates'), migrated.snapshot.templates);
+        syncStoreContents(migTx.objectStore('collaborators'), migrated.snapshot.collaborators);
+        syncStoreContents(migTx.objectStore('documents'), migrated.snapshot.documents || []);
+        syncStoreContents(migTx.objectStore('syncQueue'), migrated.syncQueue);
+        syncStoreContents(migTx.objectStore('syncLog'), migrated.syncLog);
+        syncStoreContents(migTx.objectStore('conflicts'), migrated.conflicts);
+        migTx.oncomplete = () => resolve();
+        migTx.onerror = () => reject(migTx.error);
+      });
+      db.close();
+      return { state: migrated, migratedFrom: 'v1_idb' };
+    }
+
+    db.close();
+
+    // One-time legacy localStorage recovery if IndexedDB is completely blank
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LEGACY_STORE_KEY) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PersistedLocalState>;
+        if (parsed?.snapshot) {
+          const migrated = migrateLegacyV1State(parsed);
+          migrated.syncLog = appendSyncLog(migrated.syncLog, {
+            level: 'info',
+            action: 'legacy_recovery',
+            message: 'تم استرداد بيانات قديمة من localStorage وترحيلها بأمان إلى IndexedDB.',
+          });
+          await saveLocalState(migrated);
+          return { state: migrated, migratedFrom: 'legacy_localstorage' };
+        }
+      }
+    } catch {
+      // ignore legacy parse error
+    }
+
+    return { state: emptyState };
+  } catch (err) {
+    db.close();
+    return {
+      state: emptyState,
+      loadError: err instanceof Error ? err.message : 'تعذّر قراءة الخزنة المحلية.',
+    };
+  }
 }
 
-export async function saveLocalState(state: PersistedLocalState): Promise<void> {
-  const db = await openVaultDB();
-  if (db) {
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('kv', 'readwrite');
-        tx.objectStore('kv').put(state, STORE_KEY);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-      return;
-    } catch {
-      // fallback below
-    }
+export async function saveLocalState(state: PersistedLocalState): Promise<SaveResult> {
+  const savedAt = new Date().toISOString();
+  const { db, error } = await openVaultDB();
+  if (!db) {
+    return {
+      ok: false,
+      savedAt,
+      error: error || 'تعذّر الوصول إلى قاعدة البيانات المحلية — لم يتم حفظ التعديل.',
+      isQuotaExceeded: false,
+    };
+  }
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([...V2_STORES], 'readwrite');
+      tx.objectStore('meta').put(state.snapshot.profile, 'profile');
+      tx.objectStore('meta').put(
+        normalizeLegislationUserState(state.snapshot.legislationState),
+        'legislationState',
+      );
+      tx.objectStore('meta').put(
+        { ...state.meta, schemaVersion: DB_VERSION },
+        'vaultMeta',
+      );
+      syncStoreContents(tx.objectStore('cases'), state.snapshot.cases);
+      syncStoreContents(tx.objectStore('sessions'), state.snapshot.sessions);
+      syncStoreContents(tx.objectStore('forms'), state.snapshot.forms);
+      syncStoreContents(tx.objectStore('templates'), state.snapshot.templates);
+      syncStoreContents(tx.objectStore('collaborators'), state.snapshot.collaborators);
+      syncStoreContents(tx.objectStore('documents'), state.snapshot.documents || []);
+      syncStoreContents(tx.objectStore('syncQueue'), state.syncQueue.slice(0, 300));
+      syncStoreContents(tx.objectStore('syncLog'), state.syncLog.slice(0, MAX_SYNC_LOG_ENTRIES));
+      syncStoreContents(tx.objectStore('conflicts'), state.conflicts);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('فشلت معاملة الحفظ في IndexedDB'));
+      tx.onabort = () => reject(tx.error || new Error('تم إلغاء عملية الحفظ بسبب خطأ أو امتلاء الذاكرة'));
+    });
+    db.close();
+    return { ok: true, savedAt };
+  } catch (err) {
+    db.close();
+    const domErr = err as { name?: string; message?: string };
+    const isQuotaExceeded =
+      domErr?.name === 'QuotaExceededError' ||
+      String(domErr?.message || '').toLowerCase().includes('quota');
+    return {
+      ok: false,
+      savedAt,
+      isQuotaExceeded,
+      error: isQuotaExceeded
+        ? 'مساحة التخزين على الجهاز ممتلئة! لم يتم حفظ التعديل الأخير — احفظ نسخة احتياطية مشفّرة فوراً وفرّغ مساحة.'
+        : domErr?.message || 'فشل الحفظ المحلي في IndexedDB — راجع مساحة الجهاز.',
+    };
+  }
+}
+
+export async function savePreRestoreSafetySnapshot(state: PersistedLocalState): Promise<SaveResult> {
+  const savedAt = new Date().toISOString();
+  const { db, error } = await openVaultDB();
+  if (!db) {
+    return { ok: false, savedAt, error: error || 'تعذّر حفظ لقطة الأمان الداخلية.' };
   }
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(state));
-  } catch {
-    // quota full or unavailable
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(
+        { savedAt, reason: 'pre_restore_safety', data: state },
+        'ala_mizan_pre_restore_safety',
+      );
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return { ok: true, savedAt };
+  } catch (err) {
+    db.close();
+    return {
+      ok: false,
+      savedAt,
+      error: err instanceof Error ? err.message : 'تعذّر حفظ لقطة الأمان قبل الاستعادة.',
+    };
   }
+}
+
+export async function clearAllLocalDataSafely(): Promise<SaveResult> {
+  const savedAt = new Date().toISOString();
+  const { db, error } = await openVaultDB();
+  if (!db) return { ok: false, savedAt, error: error || 'تعذّر فتح القاعدة المحلية.' };
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const allStores = [...V2_STORES, DOCUMENT_BLOBS_STORE];
+      const tx = db.transaction(allStores, 'readwrite');
+      for (const name of allStores) {
+        tx.objectStore(name).clear();
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return { ok: true, savedAt };
+  } catch (err) {
+    db.close();
+    return {
+      ok: false,
+      savedAt,
+      error: err instanceof Error ? err.message : 'تعذّر مسح التخزين المحلي.',
+    };
+  }
+}
+
+export interface StoredDocumentBlob {
+  versionId: string;
+  documentId: string;
+  blob: Blob;
+  mimeType: string;
+  sizeBytes: number;
+  savedAt: string;
+}
+
+export async function saveDocumentBlob(
+  versionId: string,
+  documentId: string,
+  blob: Blob,
+): Promise<SaveResult> {
+  const savedAt = new Date().toISOString();
+  const { db, error } = await openVaultDB();
+  if (!db) {
+    return { ok: false, savedAt, error: error || 'تعذّر فتح خزينة الملفات المحلية.' };
+  }
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(DOCUMENT_BLOBS_STORE, 'readwrite');
+      const entry: StoredDocumentBlob = {
+        versionId,
+        documentId,
+        blob,
+        mimeType: blob.type || 'application/octet-stream',
+        sizeBytes: blob.size,
+        savedAt,
+      };
+      tx.objectStore(DOCUMENT_BLOBS_STORE).put(entry);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('فشل حفظ الملف المحلي.'));
+      tx.onabort = () => reject(tx.error || new Error('أُلغي حفظ الملف — قد تكون المساحة ممتلئة.'));
+    });
+    db.close();
+    return { ok: true, savedAt };
+  } catch (err) {
+    db.close();
+    const domErr = err as { name?: string; message?: string };
+    const isQuotaExceeded =
+      domErr?.name === 'QuotaExceededError' ||
+      String(domErr?.message || '').toLowerCase().includes('quota');
+    return {
+      ok: false,
+      savedAt,
+      isQuotaExceeded,
+      error: isQuotaExceeded
+        ? 'مساحة الجهاز ممتلئة — تعذّر حفظ ملف المستند محلياً. فرّغ مساحة ثم أعد المحاولة.'
+        : domErr?.message || 'تعذّر حفظ الملف في الخزينة المحلية.',
+    };
+  }
+}
+
+export async function loadDocumentBlob(versionId: string): Promise<StoredDocumentBlob | null> {
+  const { db } = await openVaultDB();
+  if (!db) return null;
+  try {
+    const rec = await new Promise<StoredDocumentBlob | undefined>((resolve, reject) => {
+      const tx = db.transaction(DOCUMENT_BLOBS_STORE, 'readonly');
+      const req = tx.objectStore(DOCUMENT_BLOBS_STORE).get(versionId);
+      req.onsuccess = () => resolve(req.result as StoredDocumentBlob | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return rec || null;
+  } catch {
+    db.close();
+    return null;
+  }
+}
+
+export async function deleteDocumentBlobsForDocument(documentId: string): Promise<void> {
+  const { db } = await openVaultDB();
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(DOCUMENT_BLOBS_STORE, 'readwrite');
+      const store = tx.objectStore(DOCUMENT_BLOBS_STORE);
+      const index = store.index('documentId');
+      const req = index.getAllKeys(documentId);
+      req.onsuccess = () => {
+        for (const key of req.result || []) {
+          store.delete(key);
+        }
+      };
+      req.onerror = () => reject(req.error);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    db.close();
+  }
+}
+
+export async function getTotalDocumentBlobsBytes(): Promise<{ count: number; totalBytes: number }> {
+  const { db } = await openVaultDB();
+  if (!db) return { count: 0, totalBytes: 0 };
+  try {
+    const rows = await new Promise<StoredDocumentBlob[]>((resolve, reject) => {
+      const tx = db.transaction(DOCUMENT_BLOBS_STORE, 'readonly');
+      const req = tx.objectStore(DOCUMENT_BLOBS_STORE).getAll();
+      req.onsuccess = () => resolve((req.result as StoredDocumentBlob[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return {
+      count: rows.length,
+      totalBytes: rows.reduce((sum, r) => sum + (r.sizeBytes || 0), 0),
+    };
+  } catch {
+    db.close();
+    return { count: 0, totalBytes: 0 };
+  }
+}
+
+export async function requestPersistentStorage(): Promise<{ supported: boolean; persisted: boolean }> {
+  if (typeof navigator === 'undefined' || !navigator.storage || typeof navigator.storage.persist !== 'function') {
+    return { supported: false, persisted: false };
+  }
+  try {
+    const already =
+      typeof navigator.storage.persisted === 'function' ? await navigator.storage.persisted() : false;
+    if (already) return { supported: true, persisted: true };
+    const granted = await navigator.storage.persist();
+    return { supported: true, persisted: granted };
+  } catch {
+    return { supported: true, persisted: false };
+  }
+}
+
+export async function checkStorageHealth(lastSaveError?: string): Promise<StorageHealth> {
+  const now = new Date().toISOString();
+  if (typeof navigator === 'undefined' || !navigator.storage) {
+    return {
+      supported: false,
+      persisted: false,
+      usageBytes: 0,
+      quotaBytes: 0,
+      usagePercent: 0,
+      status: lastSaveError ? 'critical' : 'unknown',
+      lastCheckedAt: now,
+      lastSaveError,
+    };
+  }
+  try {
+    const [estimate, persisted] = await Promise.all([
+      typeof navigator.storage.estimate === 'function'
+        ? navigator.storage.estimate()
+        : Promise.resolve({ usage: 0, quota: 0 }),
+      typeof navigator.storage.persisted === 'function'
+        ? navigator.storage.persisted()
+        : Promise.resolve(false),
+    ]);
+    const usageBytes = estimate.usage || 0;
+    const quotaBytes = estimate.quota || 0;
+    const usagePercent = quotaBytes > 0 ? Math.min(100, (usageBytes / quotaBytes) * 100) : 0;
+    let status: StorageHealth['status'] = 'healthy';
+    if (lastSaveError || usagePercent >= 90) status = 'critical';
+    else if (usagePercent >= 75 || !persisted) status = 'warning';
+    return {
+      supported: true,
+      persisted,
+      usageBytes,
+      quotaBytes,
+      usagePercent,
+      status,
+      lastCheckedAt: now,
+      lastSaveError,
+    };
+  } catch {
+    return {
+      supported: true,
+      persisted: false,
+      usageBytes: 0,
+      quotaBytes: 0,
+      usagePercent: 0,
+      status: lastSaveError ? 'critical' : 'unknown',
+      lastCheckedAt: now,
+      lastSaveError,
+    };
+  }
+}
+
+export function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 بايت';
+  if (bytes < 1024) return `${bytes} بايت`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} كيلوبايت`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} ميجابايت`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} جيجابايت`;
+}
+
+export function appendSyncLog(
+  current: SyncLogEntry[],
+  entry: Omit<SyncLogEntry, 'id' | 'timestamp'>,
+): SyncLogEntry[] {
+  const next: SyncLogEntry = {
+    id: uid('log'),
+    timestamp: new Date().toISOString(),
+    ...entry,
+  };
+  return [next, ...current].slice(0, MAX_SYNC_LOG_ENTRIES);
+}
+
+export function addBackupRecord(history: BackupRecord[], record: BackupRecord): BackupRecord[] {
+  return [record, ...history].slice(0, MAX_BACKUP_HISTORY);
 }
 
 export function uid(prefix: string): string {
@@ -385,6 +998,7 @@ export function upsertCollaboratorRecord(
     status: 'active',
     assignedCaseIds,
     syncState: 'pending',
+    revision: 0,
     createdAt: now,
     updatedAt: now,
   };

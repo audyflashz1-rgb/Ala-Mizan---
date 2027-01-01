@@ -15,20 +15,67 @@
   --color-ivory: #F7F3E8;
   --color-ivory-muted: #B8B1A1;
   --font-display: "Amiri", Georgia, serif;
-  --font-sans: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+  --font-ruqaa: "Aref Ruqaa", "Amiri", Georgia, serif;
+  --font-sans: "IBM Plex Sans Arabic", "Amiri", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  /* تكبير الخط وحده نصف درجة دون تكبير المربعات أو الحواف */
+  --text-xs: 0.84375rem;
+  --text-sm: 0.96875rem;
+  --text-base: 1.09375rem;
+  --text-lg: 1.21875rem;
+  --text-xl: 1.34375rem;
+  --text-2xl: 1.59375rem;
+  --text-3xl: 1.96875rem;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
+    font-size: 16px;
     background-color: #0B0B0D;
     color: #F7F3E8;
     direction: rtl;
     color-scheme: dark;
   }
 
+  html[data-ui-font="ibm_plex"] {
+    --font-sans: "IBM Plex Sans Arabic", "Amiri", system-ui, sans-serif;
+  }
+
+  html[data-ui-font="cairo"] {
+    --font-sans: "Cairo", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  }
+
+  html[data-ui-font="noto"] {
+    --font-sans: "Noto Sans Arabic", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  }
+
+  html[data-ui-font="amiri"] {
+    --font-sans: "Amiri", Georgia, serif;
+  }
+
+  .font-preview-ibm_plex {
+    font-family: "IBM Plex Sans Arabic", sans-serif;
+  }
+
+  .font-preview-cairo {
+    font-family: "Cairo", sans-serif;
+  }
+
+  .font-preview-noto {
+    font-family: "Noto Sans Arabic", sans-serif;
+  }
+
+  .font-preview-amiri {
+    font-family: "Amiri", Georgia, serif;
+  }
+
   body {
+    font-family: var(--font-sans);
+    font-size: 1.09375rem;
+    font-weight: 500;
+    line-height: 1.62;
+    text-rendering: optimizeLegibility;
     background-color: #0B0B0D;
     color: #F7F3E8;
     min-height: 100dvh;
@@ -40,6 +87,7 @@
   input,
   select,
   textarea {
+    font-family: inherit;
     &:focus-visible {
       outline: 2px solid #F0CB68;
       outline-offset: 2px;
@@ -60,6 +108,8 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  padding-top: 0.14em;
+  padding-bottom: 0.08em;
   filter: drop-shadow(0 2px 10px rgba(212, 175, 55, 0.25));
 }
 
@@ -96,13 +146,17 @@
 }
 
 .gold-surface-card {
-  background: linear-gradient(180deg, rgba(25, 25, 32, 0.94) 0%, rgba(16, 16, 21, 0.96) 100%);
-  border: 1px solid rgba(212, 175, 55, 0.22);
+  background: linear-gradient(180deg, rgba(20, 20, 26, 0.86) 0%, rgba(12, 12, 16, 0.9) 100%);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .gold-surface-subtle {
-  background: rgba(20, 20, 26, 0.72);
-  border: 1px solid rgba(212, 175, 55, 0.14);
+  background: rgba(16, 16, 22, 0.72);
+  border: 1px solid rgba(212, 175, 55, 0.18);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .arabic-watermark {
@@ -112,6 +166,13 @@
 
 .tabular-nums-ar {
   font-family: var(--font-mono);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.num-ltr {
+  font-family: var(--font-mono);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   direction: ltr;
   unicode-bidi: isolate;
@@ -146,19 +207,77 @@
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
+/* زيادة وزن ووضوح الخط وتباين النصوص الخافتة على شاشات الهاتف دون التأثير على الطباعة أو حجم المربعات */
+@media screen {
+  .font-display {
+    font-weight: 700;
+  }
+
+  .font-normal {
+    font-weight: 500;
+  }
+
+  .font-medium {
+    font-weight: 600;
+  }
+
+  .font-semibold,
+  .font-bold {
+    font-weight: 700;
+  }
+
+  .text-\[11px\] {
+    font-size: 12.5px;
+    line-height: 1.48;
+  }
+
+  .text-\[10px\] {
+    font-size: 11.5px;
+    line-height: 1.35;
+  }
+
+  .text-\[\#9E9788\] {
+    color: #C9C2B3;
+  }
+
+  .text-\[\#8E8779\] {
+    color: #BDB5A6;
+  }
+
+  .text-\[\#918A7C\] {
+    color: #C2BAA9;
+  }
+
+  .text-\[\#B8B1A1\] {
+    color: #D5CEBF;
+  }
+
+  .text-\[\#C8BFA8\] {
+    color: #E2DAC8;
+  }
+
+  body {
+    -webkit-font-smoothing: auto;
+    -moz-osx-font-smoothing: auto;
+  }
+}
+
 /* Official A4 Print Stylesheet — Crisp white judicial paper */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 14mm 16mm;
+    margin: 10mm 11mm;
   }
 
   html,
   body {
+    font-size: 16px !important;
     background: #ffffff !important;
     color: #000000 !important;
     direction: rtl !important;
     color-scheme: light !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .no-print {
@@ -167,6 +286,8 @@
 
   .print-only-sheet {
     display: block !important;
+    font-family: "Amiri", Georgia, serif !important;
+    font-weight: 400 !important;
     background: #ffffff !important;
     color: #000000 !important;
     border: none !important;
@@ -175,6 +296,7 @@
     padding: 0 !important;
     width: 100% !important;
     max-width: none !important;
+    overflow: visible !important;
   }
 }
 

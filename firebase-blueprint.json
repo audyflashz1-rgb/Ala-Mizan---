@@ -2,7 +2,7 @@
   "entities": {
     "LawyerProfile": {
       "title": "LawyerProfile",
-      "description": "بيانات المحامي الأساسية وإعدادات المكتب المحفوظة بصورة معزولة لكل مستخدم",
+      "description": "بيانات المحامي الأساسية وإعدادات المكتب والعطلات المخصّصة المحفوظة بصورة معزولة لكل مستخدم",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -11,7 +11,16 @@
         "barGrade": { "type": "string", "maxLength": 80 },
         "phone": { "type": "string", "maxLength": 40 },
         "officeAddress": { "type": "string", "maxLength": 300 },
+        "nationalId": { "type": "string", "maxLength": 24 },
+        "poaNumberAndYear": { "type": "string", "maxLength": 120 },
+        "poaTypeAndOffice": { "type": "string", "maxLength": 200 },
         "whatsappSignature": { "type": "string", "maxLength": 200 },
+        "customHolidays": { "type": "array", "description": "قائمة العطلات الرسمية المخصّصة (حد أقصى 120 عطلة)" },
+        "customMisdemeanorTypes": { "type": "array", "description": "أنواع الجنح المخصّصة المحفوظة للمستخدم (حد أقصى 120)" },
+        "customFelonyTypes": { "type": "array", "description": "أنواع الجنايات المخصّصة المحفوظة للمستخدم (حد أقصى 120)" },
+        "customViolationTypes": { "type": "array", "description": "أنواع المخالفات المخصّصة المحفوظة للمستخدم (حد أقصى 120)" },
+        "backupReminderDays": { "type": "integer", "description": "فترة التذكير بالنسخة الاحتياطية المشفّرة بالأيام" },
+        "revision": { "type": "integer", "description": "رقم المراجعة لاكتشاف تعارض التعديلات بين الأجهزة" },
         "localUpdatedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -20,28 +29,47 @@
     },
     "SyncedCaseRecord": {
       "title": "SyncedCaseRecord",
-      "description": "ملف قضية متكامل مع بياناته الأساسية والأطراف والزوايا الثلاث والخريطة (بحجم محدد وآمن)",
+      "description": "ملف قضية متكامل مع بياناته الأساسية والأطراف والزوايا الثلاث والخريطة، مع دعم تقسيم الملفات الضخمة إلى أجزاء",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "caseNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
         "caseYear": { "type": "string", "minLength": 4, "maxLength": 8 },
-        "caseType": { "type": "string", "enum": ["criminal", "civil", "family", "admin", "economic", "labor"] },
+        "caseType": { "type": "string", "enum": ["misdemeanor", "felony", "violation", "criminal", "civil", "family", "admin", "economic", "labor"] },
         "courtName": { "type": "string", "minLength": 1, "maxLength": 200 },
         "status": { "type": "string", "enum": ["active", "pending_ruling", "appeal", "archived"] },
         "clientRole": { "type": "string", "maxLength": 80 },
         "subject": { "type": "string", "maxLength": 400 },
         "payload": { "type": "string", "maxLength": 180000 },
+        "chunkCount": { "type": "integer", "description": "عدد الأجزاء في المجموعة الفرعية chunks للقضايا الضخمة (0 عند عدم التقسيم)" },
+        "revision": { "type": "integer", "description": "رقم المراجعة لاكتشاف تعارض التعديلات بين الأجهزة" },
         "localUpdatedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ownerId", "caseNumber", "caseYear", "caseType", "courtName", "status", "localUpdatedAt", "createdAt", "updatedAt"]
     },
+    "CasePayloadChunk": {
+      "title": "CasePayloadChunk",
+      "description": "جزء مرقّم من بيانات قضية كبيرة يتجاوز حجمها الحد الآمن للمستند الواحد",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "index": { "type": "integer" },
+        "totalChunks": { "type": "integer" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 160000 },
+        "revision": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "caseId", "index", "totalChunks", "data", "createdAt", "updatedAt"]
+    },
     "SyncedSession": {
       "title": "SyncedSession",
-      "description": "سجل جلسة قضائية أو قرار أو مهلة مرتبط بقضية",
+      "description": "سجل جلسة قضائية أو قرار أو مهلة مرتبط بقضية مع ملاحظات الطعن وإخطار الموكل",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -55,11 +83,40 @@
         "decision": { "type": "string", "maxLength": 1200 },
         "nextDate": { "type": "string", "maxLength": 32 },
         "requiredAction": { "type": "string", "maxLength": 1000 },
+        "appealNote": { "type": "string", "maxLength": 800 },
+        "clientNotifiedAt": { "type": "string", "maxLength": 64 },
+        "revision": { "type": "integer" },
         "localUpdatedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ownerId", "caseId", "date", "localUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "SyncedFormDraft": {
+      "title": "SyncedFormDraft",
+      "description": "مسودة طلب أو نموذج رسمي (بما يشمل نموذج طلبات النيابة الموحّد) مع قائمة التحقق وحالة المراجعة",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "templateId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "targetOffice": { "type": "string", "maxLength": 240 },
+        "copiesCount": { "type": "integer" },
+        "filledFields": { "type": "object", "description": "حقول النموذج المعبّأة بما في ذلك بيانات نموذج النيابة" },
+        "bodyText": { "type": "string", "maxLength": 40000 },
+        "checklist": { "type": "array", "description": "قائمة التحقق من الأوراق والمشوار (حد أقصى 100 بند)" },
+        "reviewedByLawyer": { "type": "boolean" },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "errandOutcome": { "type": "string", "maxLength": 1000 },
+        "errandCompletedAt": { "type": "string", "maxLength": 64 },
+        "revision": { "type": "integer" },
+        "localUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "caseId", "templateId", "title", "copiesCount", "reviewedByLawyer", "localUpdatedAt", "createdAt", "updatedAt"]
     },
     "SyncedTemplate": {
       "title": "SyncedTemplate",
@@ -69,9 +126,11 @@
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "category": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
         "bodyRedacted": { "type": "string", "minLength": 1, "maxLength": 40000 },
         "legalBasis": { "type": "string", "maxLength": 600 },
+        "redactionCount": { "type": "integer" },
+        "revision": { "type": "integer" },
         "localUpdatedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -90,6 +149,7 @@
         "role": { "type": "string", "enum": ["partner", "trainee"] },
         "status": { "type": "string", "enum": ["active", "revoked"] },
         "assignedCaseIds": { "type": "string", "maxLength": 4000 },
+        "revision": { "type": "integer" },
         "localUpdatedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -100,15 +160,23 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/LawyerProfile" },
-      "description": "ملف المحامي الخاص (بيانات حساسة معزولة لكل مالك)"
+      "description": "ملف المحامي الخاص وإعداداته (بيانات حساسة معزولة لكل مالك)"
     },
     "/users/{userId}/cases/{caseId}": {
       "schema": { "$ref": "#/entities/SyncedCaseRecord" },
       "description": "قضايا المحامي ومرفقاتها المهيكلة"
     },
+    "/users/{userId}/cases/{caseId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/CasePayloadChunk" },
+      "description": "أجزاء القضايا الكبيرة عند تجاوز الحد الآمن للمستند الواحد"
+    },
     "/users/{userId}/sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/SyncedSession" },
       "description": "دفتر الرول والجلسات الخاص بالمحامي"
+    },
+    "/users/{userId}/forms/{formId}": {
+      "schema": { "$ref": "#/entities/SyncedFormDraft" },
+      "description": "مسودات الطلبات والنماذج الرسمية الخاصة بالمحامي"
     },
     "/users/{userId}/templates/{templateId}": {
       "schema": { "$ref": "#/entities/SyncedTemplate" },

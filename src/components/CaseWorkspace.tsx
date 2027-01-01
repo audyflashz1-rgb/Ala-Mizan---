@@ -3,10 +3,12 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarPlus,
+  FileArchive,
   FileText,
   GitBranch,
   Layers,
   Plus,
+  ShieldCheck,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -17,11 +19,14 @@ import type {
   CaseNode,
   CaseNodeKind,
   CaseStatus,
+  CaseType,
   CourtSession,
   EpistemicKind,
+  LawyerProfile,
   LegalFormDraft,
   Party,
   PartyRole,
+  VaultDocumentRecord,
   VerificationStatus,
 } from '../types/almizan';
 import {
@@ -33,19 +38,50 @@ import {
   SYNC_STATE_LABELS,
   UNVERIFIED_NOTICE,
 } from '../types/almizan';
+import {
+  createEmptyRulingState,
+  getProfileCustomOffenseTypes,
+  isCriminalCaseType,
+  showsClaimValueField,
+} from '../lib/caseRules';
 import { uid } from '../lib/storage';
+import { ConfirmDeleteDialog } from './SafetyDialogs';
+import { OffenseTypePicker } from './OffenseTypePicker';
+import {
+  CaseFinancialItemsSection,
+  CaseRulingAndAppealSection,
+} from './CaseDetailsSections';
 
-type WorkspaceTab = 'overview' | 'parties' | 'angles' | 'map' | 'sessions' | 'forms';
+import { buildPreFilingInputFromCase } from '../lib/prefilingEngine';
+import { DocumentVaultView } from './DocumentVaultView';
+import type { PortfolioDocRow } from './DocumentPortfolioView';
+import { PreFilingGateCard } from './PreFilingGateCard';
+
+type WorkspaceTab =
+  | 'overview'
+  | 'parties'
+  | 'vault'
+  | 'checker'
+  | 'angles'
+  | 'map'
+  | 'sessions'
+  | 'forms';
 
 interface CaseWorkspaceProps {
+  profile: LawyerProfile;
   caseFile: CaseFile;
   sessions: CourtSession[];
   forms: LegalFormDraft[];
+  documents: VaultDocumentRecord[];
   onBack: () => void;
   onUpdateCase: (updated: CaseFile) => void;
   onAddSessionForCase: (session: CourtSession) => void;
   onOpenFormsForCase: (caseId: string) => void;
-  onNotify: (msg: string) => void;
+  onSaveDocument: (doc: VaultDocumentRecord) => void;
+  onDeleteDocument: (docId: string) => void;
+  onBuildPortfolio: (rows: PortfolioDocRow[], caseId?: string) => void;
+  onAddCustomOffenseType: (caseType: CaseType, newType: string) => void;
+  onNotify: (msg: string, tone?: 'normal' | 'error') => void;
 }
 
 const ANGLE_META: Record<
@@ -70,13 +106,19 @@ const ANGLE_META: Record<
 };
 
 export function CaseWorkspace({
+  profile,
   caseFile,
   sessions,
   forms,
+  documents,
   onBack,
   onUpdateCase,
   onAddSessionForCase,
   onOpenFormsForCase,
+  onSaveDocument,
+  onDeleteDocument,
+  onBuildPortfolio,
+  onAddCustomOffenseType,
   onNotify,
 }: CaseWorkspaceProps) {
   const [tab, setTab] = useState<WorkspaceTab>('overview');
@@ -115,11 +157,18 @@ export function CaseWorkspace({
   const [sHall, setSHall] = useState('');
   const [sRoll, setSRoll] = useState('');
   const [sAction, setSAction] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: 'party' | 'node' | 'link';
+    id: string;
+    label: string;
+    warning: string;
+  } | null>(null);
 
   const touch = (next: CaseFile) => {
     onUpdateCase({
       ...next,
       syncState: 'pending',
+      revision: (next.revision || 0) + 1,
       updatedAt: new Date().toISOString(),
     });
   };
@@ -247,9 +296,13 @@ export function CaseWorkspace({
       )
     : [];
 
+  const caseDocsCount = documents.filter((d) => d.caseId === caseFile.id).length;
+
   const tabs: { id: WorkspaceTab; label: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: 'البيانات والسجل', icon: <FileText className="w-4 h-4" /> },
     { id: 'parties', label: 'الأطراف', icon: <Users className="w-4 h-4" /> },
+    { id: 'vault', label: `الخزينة (${caseDocsCount})`, icon: <FileArchive className="w-4 h-4" /> },
+    { id: 'checker', label: 'الفاحص الإجرائي', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'angles', label: 'الزوايا الثلاث', icon: <Layers className="w-4 h-4" /> },
     { id: 'map', label: 'خريطة القضية', icon: <GitBranch className="w-4 h-4" /> },
     { id: 'sessions', label: 'الجلسات', icon: <CalendarPlus className="w-4 h-4" /> },
@@ -281,7 +334,9 @@ export function CaseWorkspace({
               <span className="tabular-nums-ar">{caseFile.caseYear}</span>
             </h1>
             <p className="text-sm text-[#C8BFA8]">
-              {CASE_TYPE_LABELS[caseFile.caseType]} · {caseFile.courtName}
+              {CASE_TYPE_LABELS[caseFile.caseType]}
+              {caseFile.criminalOffenseType ? ` — ${caseFile.criminalOffenseType}` : ''} ·{' '}
+              {caseFile.courtName}
               {caseFile.circuit ? ` · ${caseFile.circuit}` : ''} ·{' '}
               {SYNC_STATE_LABELS[caseFile.syncState]}
               {caseFile.isSample ? ' · ملف تدريبي للعرض' : ''}
@@ -332,44 +387,133 @@ export function CaseWorkspace({
 
       {/* Tab Content */}
       {tab === 'overview' && (
-        <div className="grid lg:grid-cols-12 gap-6">
-          <section className="lg:col-span-7 gold-surface-card rounded-2xl p-6 space-y-4">
-            <h2 className="font-display text-2xl text-[#F7F3E8]">ملخص الملف</h2>
-            <div className="gold-hairline" />
-            <dl className="grid sm:grid-cols-2 gap-4 text-sm">
-              <div>
-                <dt className="text-xs text-[#9E9788]">صفة الموكل</dt>
-                <dd className="text-[#F7F3E8] mt-0.5">{caseFile.clientRole || 'غير محددة'}</dd>
+        <div className="space-y-6">
+          {caseFile.caseType === 'criminal' && (
+            <div className="rounded-2xl border border-amber-500/45 bg-amber-950/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-100">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  هذا ملف قديم محفوظ تحت التصنيف العام «جنائي». يُرجى تحديد نوعه الدقيق (جنحة /
+                  جناية / مخالفة) لتفعيل الحقول ومسار الطعن القانوني الصحيح.
+                </p>
               </div>
-              <div>
-                <dt className="text-xs text-[#9E9788]">المرحلة الحالية</dt>
-                <dd className="text-[#F7F3E8] mt-0.5">{caseFile.stage || 'قيد الدراسة'}</dd>
+              <div className="flex items-center gap-2 shrink-0">
+                {(['misdemeanor', 'felony', 'violation'] as CaseType[]).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() =>
+                      touch({
+                        ...caseFile,
+                        caseType: t,
+                        claimValueEgp: undefined,
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 font-semibold whitespace-nowrap"
+                  >
+                    {CASE_TYPE_LABELS[t]}
+                  </button>
+                ))}
               </div>
-              <div>
-                <dt className="text-xs text-[#9E9788]">تاريخ القيد</dt>
-                <dd className="text-[#F7F3E8] tabular-nums-ar mt-0.5">
-                  {caseFile.filingDate || 'غير مسجل'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-[#9E9788]">قيمة النزاع</dt>
-                <dd className="text-[#F7F3E8] tabular-nums-ar mt-0.5">
-                  {caseFile.claimValueEgp
-                    ? `${caseFile.claimValueEgp.toLocaleString('en-US')} ج.م`
-                    : 'غير محددة / غير مقدرة'}
-                </dd>
-              </div>
-            </dl>
-            <div className="pt-2 space-y-1.5">
-              <label className="text-xs text-[#9E9788] block">موضوع القضية</label>
-              <textarea
-                rows={3}
-                value={caseFile.subject}
-                onChange={(e) => touch({ ...caseFile, subject: e.target.value })}
-                className="w-full bg-[#0B0B0D] border border-[#D4AF37]/20 rounded-xl px-3.5 py-2.5 text-sm text-[#F7F3E8]"
-              />
             </div>
-          </section>
+          )}
+
+          <div className="grid lg:grid-cols-12 gap-6">
+            <section className="lg:col-span-7 gold-surface-card rounded-2xl p-6 space-y-5">
+              <h2 className="font-display text-2xl text-[#F7F3E8]">ملخص الملف</h2>
+              <div className="gold-hairline" />
+              <dl className="grid sm:grid-cols-2 gap-4 text-sm">
+                <div>
+                  <dt className="text-xs text-[#9E9788]">نوع القضية</dt>
+                  <dd className="text-[#F5D982] font-medium mt-0.5">
+                    {CASE_TYPE_LABELS[caseFile.caseType]}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[#9E9788]">صفة الموكل</dt>
+                  <dd className="text-[#F7F3E8] mt-0.5">{caseFile.clientRole || 'غير محددة'}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[#9E9788]">المرحلة الحالية</dt>
+                  <dd className="text-[#F7F3E8] mt-0.5">{caseFile.stage || 'قيد الدراسة'}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[#9E9788]">تاريخ القيد</dt>
+                  <dd className="text-[#F7F3E8] tabular-nums-ar mt-0.5">
+                    {caseFile.filingDate || 'غير مسجل'}
+                  </dd>
+                </div>
+                {showsClaimValueField(caseFile.caseType) && (
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs text-[#9E9788]">قيمة النزاع بالجنيه</dt>
+                    <dd className="mt-1">
+                      <input
+                        type="number"
+                        min="0"
+                        value={caseFile.claimValueEgp ?? ''}
+                        onChange={(e) =>
+                          touch({
+                            ...caseFile,
+                            claimValueEgp:
+                              e.target.value.trim() && Number(e.target.value) >= 0
+                                ? Number(e.target.value)
+                                : undefined,
+                          })
+                        }
+                        placeholder="غير محددة / غير مقدرة"
+                        className="w-full sm:max-w-xs bg-[#0B0B0D] border border-[#D4AF37]/20 rounded-xl px-3 py-2 text-sm text-[#F7F3E8] tabular-nums-ar"
+                      />
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              {isCriminalCaseType(caseFile.caseType) && caseFile.caseType !== 'criminal' && (
+                <div className="rounded-xl border border-[#D4AF37]/22 bg-[#121218]/90 p-3.5">
+                  <OffenseTypePicker
+                    caseType={caseFile.caseType}
+                    value={caseFile.criminalOffenseType || ''}
+                    customTypes={getProfileCustomOffenseTypes(profile, caseFile.caseType)}
+                    onChange={(nextOffense) =>
+                      touch({ ...caseFile, criminalOffenseType: nextOffense || undefined })
+                    }
+                    onAddCustomType={onAddCustomOffenseType}
+                  />
+                </div>
+              )}
+
+              <CaseFinancialItemsSection
+                caseType={caseFile.caseType}
+                items={caseFile.financialItems || []}
+                onChange={(nextItems) =>
+                  touch({
+                    ...caseFile,
+                    financialItems: nextItems.length > 0 ? nextItems : undefined,
+                  })
+                }
+              />
+
+              <CaseRulingAndAppealSection
+                caseType={caseFile.caseType}
+                value={caseFile.rulingAndAppeal || createEmptyRulingState()}
+                onChange={(nextRuling) =>
+                  touch({
+                    ...caseFile,
+                    rulingAndAppeal: nextRuling,
+                  })
+                }
+              />
+
+              <div className="pt-2 space-y-1.5">
+                <label className="text-xs text-[#9E9788] block">موضوع القضية</label>
+                <textarea
+                  rows={3}
+                  value={caseFile.subject}
+                  onChange={(e) => touch({ ...caseFile, subject: e.target.value })}
+                  className="w-full bg-[#0B0B0D] border border-[#D4AF37]/20 rounded-xl px-3.5 py-2.5 text-sm text-[#F7F3E8]"
+                />
+              </div>
+            </section>
 
           <section className="lg:col-span-5 gold-surface-card rounded-2xl p-6 space-y-4">
             <h2 className="font-display text-2xl text-[#F7F3E8]">السجل الزمني للتطورات</h2>
@@ -410,6 +554,7 @@ export function CaseWorkspace({
               ))}
             </div>
           </section>
+          </div>
         </div>
       )}
 
@@ -444,9 +589,11 @@ export function CaseWorkspace({
                     <button
                       type="button"
                       onClick={() =>
-                        touch({
-                          ...caseFile,
-                          parties: caseFile.parties.filter((x) => x.id !== p.id),
+                        setPendingDelete({
+                          kind: 'party',
+                          id: p.id,
+                          label: `الطرف: ${p.name} (${PARTY_ROLE_LABELS[p.role]})`,
+                          warning: 'سيتم حذف بيانات هذا الطرف (بما في ذلك الهاتف والرقم القومي) من ملف القضية.',
                         })
                       }
                       aria-label={`حذف ${p.name}`}
@@ -673,17 +820,14 @@ export function CaseWorkspace({
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      touch({
-                        ...caseFile,
-                        nodes: caseFile.nodes.filter((n) => n.id !== selectedNode.id),
-                        links: caseFile.links.filter(
-                          (l) =>
-                            l.fromNodeId !== selectedNode.id && l.toNodeId !== selectedNode.id,
-                        ),
-                      });
-                      setSelectedNodeId(null);
-                    }}
+                    onClick={() =>
+                      setPendingDelete({
+                        kind: 'node',
+                        id: selectedNode.id,
+                        label: `${NODE_KIND_LABELS[selectedNode.kind]}: ${selectedNode.title}`,
+                        warning: 'سيتم حذف هذا العنصر مع كافة الروابط المتصلة به داخل خريطة القضية.',
+                      })
+                    }
                     aria-label="حذف العنصر"
                     className="p-2 rounded-lg text-[#9E9788] hover:text-red-300 min-h-[40px] min-w-[40px] flex items-center justify-center"
                   >
@@ -727,9 +871,11 @@ export function CaseWorkspace({
                           <button
                             type="button"
                             onClick={() =>
-                              touch({
-                                ...caseFile,
-                                links: caseFile.links.filter((x) => x.id !== l.id),
+                              setPendingDelete({
+                                kind: 'link',
+                                id: l.id,
+                                label: `رابط: ${LINK_RELATION_LABELS[l.relation]} ← ${other.title}`,
+                                warning: 'سيتم فك هذا الرابط فقط مع بقاء العنصرين داخل الخريطة.',
                               })
                             }
                             aria-label="فك الرابط"
@@ -940,6 +1086,25 @@ export function CaseWorkspace({
         </div>
       )}
 
+      {tab === 'vault' && (
+        <DocumentVaultView
+          cases={[caseFile]}
+          documents={documents}
+          scopedCaseId={caseFile.id}
+          onSaveDocument={onSaveDocument}
+          onDeleteDocument={onDeleteDocument}
+          onBuildPortfolio={onBuildPortfolio}
+          onNotify={onNotify}
+        />
+      )}
+
+      {tab === 'checker' && (
+        <PreFilingGateCard
+          initialInput={buildPreFilingInputFromCase(caseFile, caseDocsCount)}
+          contextLabel={`فحص إرشادي لملف قضية ${caseFile.caseNumber}/${caseFile.caseYear} — ${caseFile.courtName || 'بدون محكمة'}`}
+        />
+      )}
+
       {tab === 'forms' && (
         <section className="gold-surface-card rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between gap-4">
@@ -959,26 +1124,55 @@ export function CaseWorkspace({
             </p>
           ) : (
             <div className="divide-y divide-[#D4AF37]/12">
-              {caseForms.map((f) => {
-                const done = f.checklist.filter((c) => c.checked).length;
-                return (
-                  <div key={f.id} className="py-4 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-[#F5D982]">{f.title}</span>
-                      <span className="text-xs text-[#9E9788] tabular-nums-ar">
-                        {f.createdAt.slice(0, 10)}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#B8B1A1]">
-                      الجهة: {f.targetOffice} · حزمة المشوار: {done}/{f.checklist.length} مكتمل ·{' '}
-                      {f.reviewedByLawyer ? 'معتمد من المحامي' : 'مسودة قيد المراجعة'}
-                    </p>
+              {caseForms.map((f) => (
+                <div key={f.id} className="py-4 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-[#F5D982]">{f.title}</span>
+                    <span className="text-xs text-[#9E9788] tabular-nums-ar">
+                      {f.createdAt.slice(0, 10)}
+                    </span>
                   </div>
-                );
-              })}
+                  <p className="text-xs text-[#B8B1A1]">
+                    الجهة: {f.targetOffice}
+                    {f.errandOutcome ? ` · ${f.errandOutcome}` : ''}
+                  </p>
+                </div>
+              ))}
             </div>
           )}
         </section>
+      )}
+
+      {pendingDelete && (
+        <ConfirmDeleteDialog
+          title="تأكيد الحذف"
+          targetLabel={pendingDelete.label}
+          warning={pendingDelete.warning}
+          onConfirm={() => {
+            if (pendingDelete.kind === 'party') {
+              touch({
+                ...caseFile,
+                parties: caseFile.parties.filter((x) => x.id !== pendingDelete.id),
+              });
+            } else if (pendingDelete.kind === 'node') {
+              touch({
+                ...caseFile,
+                nodes: caseFile.nodes.filter((n) => n.id !== pendingDelete.id),
+                links: caseFile.links.filter(
+                  (l) => l.fromNodeId !== pendingDelete.id && l.toNodeId !== pendingDelete.id,
+                ),
+              });
+              if (selectedNodeId === pendingDelete.id) setSelectedNodeId(null);
+            } else {
+              touch({
+                ...caseFile,
+                links: caseFile.links.filter((x) => x.id !== pendingDelete.id),
+              });
+            }
+            setPendingDelete(null);
+          }}
+          onCancel={() => setPendingDelete(null)}
+        />
       )}
     </div>
   );
